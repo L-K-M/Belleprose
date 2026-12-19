@@ -1,0 +1,17 @@
+"""Keys are scoped to an exact endpoint, including the path."""
+
+import subprocess
+
+
+def keyring(settings, operation="lookup", value=None):
+    args = ["/usr/bin/secret-tool", operation]
+    if operation == "store":
+        args += ["--label=Proofmark · " + settings.provider]
+    args += ["application", "proofmark", "provider", settings.provider, "endpoint", settings.url]
+    try:
+        result = subprocess.run(args, input=value or "", capture_output=True, text=True, timeout=45)
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        raise ValueError("Unlock your login keyring and try again.") from None
+    if result.returncode:
+        raise ValueError("Check the login keyring or enter a new API key.")
+    return result.stdout.strip()

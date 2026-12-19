@@ -1,0 +1,286 @@
+import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
+import Pango from 'gi://Pango';
+import Shell from 'gi://Shell';
+import St from 'gi://St';
+import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+
+const BUS = 'ch.adartes.Proofmark.Service';
+const PATH = '/ch/adartes/Proofmark';
+const actions = ['review', 'apply', 'ignore', 'check', 'rewrite', 'pause'];
+
+function label(text, style) {
+    const widget = new St.Label({text, style_class: style, x_expand: true});
+    widget.clutter_text.line_wrap = true;
+    widget.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
+    widget.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
+    return widget;
+}
+
+function button(title, callback, style = '') {
+    const widget = new St.Button({label: title, style_class: 'proofmark-button ' + style,
+        accessible_name: title, can_focus: false, reactive: true});
+    widget.connect('clicked', callback);
+    return widget;
+}
+
+export default class Proofmark extends Extension {
+    enable() {
+        this._actors = [];
+        this._handles = [];
+        this._keys = this.getSettings();
+        this._alive = true;
+        this._index = 0;
+        this._timer = 0;
+        this._sequence = 0;
+        this._signals = [
+            [global.display, 'notify::focus-window', () => this._focus()],
+            [Main.overview, 'showing', () => this._focus(true)],
+            [Main.overview, 'hidden', () => this._focus()],
+            [Main.sessionMode, 'updated', () => this._focus()],
+            [global.stage, 'captured-event', (_stage, event) => {
+                if (this._open && event.type() === Clutter.EventType.KEY_PRESS &&
+                    event.get_key_symbol() === Clutter.KEY_Escape) {
+                    this._close();
+                    return Clutter.EVENT_STOP;
+                }
+                return Clutter.EVENT_PROPAGATE;
+            }],
+        ].map(([obj, event, cb]) => [obj, obj.connect(event, cb)]);
+        for (const action of actions) {
+            Main.wm.addKeybinding('proofmark-' + action, this._keys,
+                Meta.KeyBindingFlags.IGNORE_AUTOREPEAT, Shell.ActionMode.NORMAL,
+                () => this._action(action));
+        }
+        this._subscription = Gio.DBus.session.signal_subscribe(BUS, BUS, 'Update', PATH, null,
+            Gio.DBusSignalFlags.NONE, (_bus, _sender, _path, _iface, _name, params) => {
+                if (!this._alive)
+                    return;
+                const state = JSON.parse(params.deepUnpack()[0]);
+                if (!this._window || state.window !== this._token)
+                    return;
+                if (state.revision !== this._state?.revision) {
+                    this._index = 0;
+                    this._open = state.opened;
+                } else if (state.message !== this._state.message) {
+                    this._open = state.opened;
+                }
+                this._state = state;
+                this._index = Math.min(this._index, Math.max(0, state.items.length - 1));
+                if (!state.items.length && !state.message)
+                    this._open = false;
+                this._draw();
+            });
+        this._watch = Gio.bus_watch_name(Gio.BusType.SESSION, BUS, Gio.BusNameWatcherFlags.AUTO_START,
+            () => this._focus(), () => this._clear());
+        this._focus();
+    }
+
+    _call(method, signature, args) {
+        Gio.DBus.session.call(BUS, PATH, BUS, method, new GLib.Variant(signature, args),
+            null, Gio.DBusCallFlags.NONE, 4000, null, (bus, result) => {
+                try {
+                    bus.call_finish(result);
+                } catch {
+                    if (this._alive && method === 'Action')
+                        Main.notify('Proofmark', 'Start the Proofmark service and try again.');
+                }
+            });
+    }
+
+    _detach() {
+        for (const id of this._handles)
+            this._window.disconnect(id);
+        this._handles = [];
+        this._window = null;
+    }
+
+    _focus(hidden = false) {
+        if (!this._alive)
+            return;
+        this._detach();
+        this._clear();
+        this._token = String(++this._sequence);
+        const win = hidden || Main.overview.visible || Main.sessionMode.isLocked
+            ? null : global.display.focus_window;
+        let app = '';
+        if (win) {
+            this._window = win;
+            app = Shell.WindowTracker.get_default().get_window_app(win)?.get_id()
+                ?? win.get_gtk_application_id() ?? win.get_wm_class() ?? '';
+            for (const signal of ['position-changed', 'size-changed'])
+                this._handles.push(win.connect(signal, () => this._draw()));
+        }
+        this._call('Window', '(sis)', [this._token, win?.get_pid() ?? 0, app]);
+    }
+
+    _action(action) {
+        if (action === 'review') {
+            if (!this._state?.items.length) {
+                if (this._state?.message) {
+                    this._open = true;
+                    this._draw();
+                } else {
+                    this._call('Action', '(sui)', ['review', 0, 0]);
+                }
+                return;
+            }
+            this._index = this._open ? (this._index + 1) % this._state.items.length : 0;
+            this._open = true;
+            this._draw();
+            return;
+        }
+        if (['ignore', 'apply'].includes(action) && (!this._open || !this._state?.items.length))
+            return;
+        this._call('Action', '(sui)', [action, this._state?.revision ?? 0, this._index]);
+    }
+
+    _close() {
+        this._open = false;
+        if (this._state?.message) {
+            this._action('dismiss');
+            this._clear();
+        } else {
+            this._draw();
+        }
+    }
+
+    _removeActors() {
+        if (this._timer)
+            GLib.Source.remove(this._timer);
+        this._timer = 0;
+        for (const actor of this._actors)
+            actor.destroy();
+        this._actors = [];
+    }
+
+    _clear() {
+        this._removeActors();
+        this._state = null;
+        this._open = false;
+        this._index = 0;
+    }
+
+    _place(actor, x, y) {
+        this._actors.push(actor);
+        actor.set_position(Math.round(x), Math.round(y));
+        Main.layoutManager.addChrome(actor);
+    }
+
+    _draw() {
+        this._removeActors();
+        if (!this._state || !this._window || this._window !== global.display.focus_window ||
+            Main.overview.visible || Main.sessionMode.isLocked)
+            return;
+        const {items, message} = this._state;
+        if (!items.length && !message)
+            return;
+        const frame = this._window.get_frame_rect();
+        const area = Main.layoutManager.getWorkAreaForMonitor(this._window.get_monitor());
+        const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
+        let anchor = null;
+        let count = 0;
+        items.forEach((item, i) => {
+            if (!item.rect)
+                return;
+            const [dx, dy, width, height] = item.rect;
+            const x = frame.x + dx;
+            const y = frame.y + dy + height;
+            if (dx < 0 || dy < 0 || dx + width > frame.width || dy + height > frame.height ||
+                x < area.x || y < area.y || x + width > area.x + area.width || y > area.y + area.height)
+                return;
+            const style = ['proofmark-line', item.kind === 'spelling' ? 'proofmark-spell' : '',
+                this._open && i === this._index ? 'proofmark-selected' : ''].join(' ');
+            const line = new St.Button({width: Math.max(width, 5), height: 3 * scale,
+                style_class: style, reactive: true, accessible_name: 'Review ' + item.old});
+            line.connect('clicked', () => {
+                this._index = i;
+                this._open = true;
+                this._draw();
+            });
+            this._place(line, x, y);
+            if (i === this._index)
+                anchor = {x, y, height};
+            count++;
+        });
+        if (!this._open && count === items.length && !message)
+            return;
+        const right = area.x + area.width - 8 * scale;
+        const bottom = area.y + area.height - 8 * scale;
+        const x = anchor?.x ?? Math.min(frame.x + frame.width, right) - 70 * scale;
+        const y = anchor?.y ?? Math.max(frame.y, area.y) + 44 * scale;
+        let card;
+        if (this._open) {
+            card = this._card(items[this._index], message, items.length);
+            card.width = Math.min(366 * scale, area.width - 16 * scale);
+        } else {
+            card = new St.Button({label: message ? '!' : String(items.length),
+                style_class: 'proofmark-badge', reactive: true, accessible_name: 'Review suggestions'});
+            card.connect('clicked', () => this._action('review'));
+        }
+        this._place(card, 0, 0);
+        const width = card.get_preferred_width(-1)[1];
+        const height = card.get_preferred_height(width)[1];
+        const top = y + 7 * scale + height > bottom
+            ? y - (anchor?.height ?? 0) - height - 6 * scale : y + 7 * scale;
+        card.set_position(Math.round(Math.max(area.x + 8, Math.min(x, right - width))),
+            Math.round(Math.max(area.y + 8, Math.min(top, bottom - height))));
+        if (message && !message.endsWith('…') && this._open && !items.length) {
+            this._timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 5500, () => {
+                this._timer = 0;
+                this._close();
+                return GLib.SOURCE_REMOVE;
+            });
+        }
+    }
+
+    _card(item, message, total) {
+        const sheet = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL,
+            style_class: 'proofmark-sheet', reactive: true});
+        const content = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL,
+            style_class: 'proofmark-copy'});
+        if (message)
+            content.add_child(label(message, 'proofmark-reason'));
+        if (item) {
+            content.add_child(label(item.old, 'proofmark-original'));
+            content.add_child(label(item.new, 'proofmark-proposal'));
+            content.add_child(label(item.reason, 'proofmark-reason'));
+        }
+        const scroll = new St.ScrollView({style: 'max-height: 220px;', overlay_scrollbars: true});
+        scroll.set_policy(St.PolicyType.NEVER, St.PolicyType.AUTOMATIC);
+        scroll.set_child(content);
+        sheet.add_child(scroll);
+        const row = new St.BoxLayout({style_class: 'proofmark-buttons'});
+        if (item) {
+            row.add_child(button('Apply', () => this._action('apply'), 'proofmark-accept'));
+            row.add_child(button('Ignore', () => this._action('ignore')));
+            if (total > 1)
+                row.add_child(button('Next', () => this._action('review')));
+        } else if (!message.endsWith('…')) {
+            row.add_child(button('Settings', () => {
+                Gio.DesktopAppInfo.new('ch.adartes.Proofmark.desktop')?.launch([], null);
+                this._close();
+            }));
+        }
+        row.add_child(button('Close', () => this._close()));
+        sheet.add_child(row);
+        return sheet;
+    }
+
+    disable() {
+        this._alive = false;
+        this._call('Window', '(sis)', ['', 0, '']);
+        Gio.bus_unwatch_name(this._watch);
+        Gio.DBus.session.signal_unsubscribe(this._subscription);
+        for (const [obj, id] of this._signals)
+            obj.disconnect(id);
+        for (const action of actions)
+            Main.wm.removeKeybinding('proofmark-' + action);
+        this._detach();
+        this._clear();
+        this._keys = null;
+    }
+}

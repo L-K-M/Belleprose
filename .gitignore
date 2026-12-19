@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+*.compiled
+dist/
+.ruff_cache/
+.DS_Store

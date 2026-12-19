@@ -1,0 +1,30 @@
+.proofmark-sheet {
+  background-color: #252629;
+  color: #fafafa;
+  border: 1px solid rgba(255,255,255,0.2);
+  border-radius: 16px;
+  padding: 14px;
+  spacing: 10px;
+  box-shadow: 0 4px 14px rgba(0,0,0,0.32);
+}
+.proofmark-copy { spacing: 7px; }
+.proofmark-original { color: #d2d1d4; }
+.proofmark-proposal { color: #93e8c3; font-weight: bold; font-size: 1.1em; }
+.proofmark-reason { color: #e4e5e6; }
+.proofmark-buttons { spacing: 6px; }
+.proofmark-button, .proofmark-badge {
+  border-radius: 9px;
+  padding: 7px 11px;
+  background-color: #424348;
+  color: white;
+  font-weight: bold;
+}
+.proofmark-button:hover { background-color: #55565c; }
+.proofmark-button:active { background-color: #343538; }
+.proofmark-accept { background-color: #167758; }
+.proofmark-accept:hover { background-color: #198461; }
+.proofmark-badge { padding: 5px 9px; background-color: #12644e; }
+.proofmark-badge:hover { background-color: #187858; }
+.proofmark-line { border-radius: 1px; background-color: #007a70; }
+.proofmark-spell { background-color: #d33743; }
+.proofmark-line:hover, .proofmark-selected { background-color: #227de0; }

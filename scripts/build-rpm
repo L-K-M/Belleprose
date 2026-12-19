@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+version=$(awk '/^Version:/ {print $2}' data/proofmark.spec)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p dist "$work/SOURCES"
+archive=proofmark-$version.tar.gz
+tar --exclude='__pycache__' --exclude='*.compiled' --exclude='.DS_Store' \
+    --transform "s|^|proofmark-$version/|" -czf "$work/SOURCES/$archive" \
+    README.md docs data proofmark extension scripts tests
+rpmbuild --define "_topdir $work" -bb data/proofmark.spec
+cp "$work"/RPMS/noarch/*.rpm "$work/SOURCES/$archive" dist/
+(cd dist && sha256sum ./*.rpm ./*.tar.gz > SHA256SUMS)

@@ -1,0 +1,12 @@
+#!/usr/bin/python3 -I
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "share/proofmark"))
+if sys.argv[1:] == ["--service"]:
+    from proofmark.service import main
+elif len(sys.argv) == 1:
+    from proofmark.preferences import main
+else:
+    sys.exit("Usage: proofmark [--service]")
+sys.exit(main())

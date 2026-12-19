@@ -1,0 +1,141 @@
+"""Pure snapshot, suggestion and edit logic. Offsets always count Unicode characters."""
+
+import re
+import time
+from dataclasses import dataclass, replace
+
+from . import rules
+from .model import LIMIT
+from .types import Edit
+
+BOUNDARY = re.compile(r"(?<=[.!?。！？])[ \t]+|\n+")
+WORD = re.compile(r"(?<![\w'-])[^\W\d_]+(?:['’][^\W\d_]+)?(?![\w'-])")
+STALE = "The text changed. Check it again."
+PARTIAL = "Couldn’t verify the change. Check the field and undo if needed."
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    text: str
+    offset: int
+    total: int
+    caret: int
+    selection: tuple[int, int] | None = None
+
+    def scope(self):
+        """Only the selection or complete sentence touching the caret can leave the app."""
+        if self.selection:
+            lo, hi = self.selection
+            start, end = lo - self.offset, hi - self.offset
+        else:
+            cursor = self.caret - self.offset
+            start, end = 0, len(self.text)
+            for boundary in BOUNDARY.finditer(self.text):
+                if boundary.end() <= cursor and self.text[boundary.end() : cursor].strip():
+                    start = boundary.end()
+                elif boundary.start() >= cursor or boundary.end() >= cursor:
+                    end = boundary.start()
+                    break
+            if (start == 0 and self.offset) or (
+                end == len(self.text) and self.offset + end < self.total
+            ):
+                raise ValueError("Select a shorter passage to check.")
+        if start < 0 or end > len(self.text) or end - start > LIMIT:
+            raise ValueError("Select up to 1,200 characters.")
+        part = self.text[start:end]
+        if not part.strip():
+            raise ValueError("Select some text or place the cursor in a sentence.")
+        return self.offset + start + len(part) - len(part.lstrip()), part.strip()
+
+
+def shift(edit, offset):
+    return replace(edit, start=edit.start + offset, end=edit.end + offset)
+
+
+def merge(primary, others):
+    result = list(primary)
+    for e in others:
+        if not any(p.start < e.end and e.start < p.end for p in result):
+            result.append(e)
+    return sorted(result, key=lambda e: e.start)
+
+
+def local(snapshot, settings, dictionary):
+    text = snapshot.text
+    edits = rules.check(text) if settings.grammar else []
+    spelling = []
+    if dictionary is not None:
+        protected = rules.protected_spans(text)
+        for m in WORD.finditer(text):
+            word = m[0]
+            if (
+                len(word) < 2
+                or len(word) > 42
+                or word.isupper()
+                or not (word.islower() or word.istitle())
+            ):
+                continue
+            if any(a < m.end() and m.start() < b for a, b in protected):
+                continue
+            if not dictionary.check(word):
+                choices = dictionary.suggest(word)
+                if choices:
+                    spelling.append(Edit(*m.span(), choices[0], "Check the spelling.", "spelling"))
+            if len(spelling) == 12:
+                break
+    return [
+        shift(e, snapshot.offset)
+        for e in merge(edits, spelling)
+        if (e.start > 0 or snapshot.offset == 0)
+        and (e.end < len(text) or snapshot.offset + len(text) == snapshot.total)
+    ]
+
+
+def apply(field, snapshot, edit):
+    """Insert first. Never delete the original after a rejected or truncated insertion."""
+    if field.snapshot() != snapshot:
+        raise ValueError(STALE)
+    a, b = edit.start, edit.end
+    start, end = a - snapshot.offset, b - snapshot.offset
+    if not (0 <= start < end <= len(snapshot.text)) or not edit.replacement:
+        raise ValueError(STALE)
+    before, after = snapshot.text[:start], snapshot.text[end:]
+    inserted = snapshot.text[:end] + edit.replacement + after
+    n = len(edit.replacement)
+
+    def matches(text):
+        return (
+            field.allowed()
+            and field.count() == snapshot.total + len(text) - len(snapshot.text)
+            and field.read(snapshot.offset, snapshot.offset + len(text)) == text
+        )
+
+    def wait_for(expected, previous):
+        # Firefox returns from EditableText before its AT-SPI text cache catches
+        # up. Only wait while we still see the previous contents. A timeout or
+        # unexpected value must never trigger a speculative second deletion.
+        for delay in (0, 0.006, 0.015, 0.035, 0.075, 0.12):
+            if delay:
+                time.sleep(delay)
+            if matches(expected):
+                return
+            if not matches(previous) and not matches(expected):
+                break
+        raise ValueError(PARTIAL)
+
+    field.insert(b, edit.replacement)
+    result = before + edit.replacement + after
+    if not matches(result):
+        wait_for(inserted, snapshot.text)
+        if not matches(inserted):
+            raise ValueError(PARTIAL)
+        field.delete(a, b)
+        wait_for(result, inserted)
+    if not matches(result):
+        raise ValueError(PARTIAL)
+    caret = snapshot.caret
+    if snapshot.selection or a < caret < b:
+        caret = a + n
+    elif caret >= b:
+        caret += n - (b - a)
+    field.move(caret)

@@ -1,0 +1,493 @@
+"""Native settings window. All changes take effect together on Save."""
+
+from dataclasses import replace
+from threading import Thread
+from time import sleep
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gio, GioUnix, GLib, Gtk
+
+from . import config, model
+from .config import LANGUAGES, LOCAL, PROVIDERS, STYLES
+from .keys import keyring
+
+
+def combo(title, mapping, value):
+    row = Adw.ComboRow(title=title, model=Gtk.StringList.new(list(mapping.values())))
+    row.set_selected(list(mapping).index(value))
+    return row
+
+
+def selected(row, mapping):
+    return list(mapping)[row.get_selected()]
+
+
+def group(page, title, *rows, description=""):
+    section = Adw.PreferencesGroup(title=title, description=description)
+    for row in rows:
+        section.add(row)
+    page.add(section)
+    return section
+
+
+def action(title, callback, **kwargs):
+    row = Adw.ActionRow(title=title, activatable=True, **kwargs)
+    row.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
+    row.connect("activated", callback)
+    return row
+
+
+def extension_status(enable=False):
+    try:
+
+        def call(name):
+            bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+            return bus.call_sync(
+                "org.gnome.Shell",
+                "/org/gnome/Shell",
+                "org.gnome.Shell.Extensions",
+                name,
+                GLib.Variant("(s)", (config.UUID,)),
+                None,
+                Gio.DBusCallFlags.NONE,
+                2500,
+                None,
+            ).unpack()[0]
+
+        info = call("GetExtensionInfo")
+        if not info:
+            if enable:
+                # Newly installed extensions are discovered at the next Shell startup.
+                shell = Gio.Settings.new("org.gnome.shell")
+                ids = shell.get_strv("enabled-extensions")
+                if config.UUID not in ids:
+                    shell.set_strv("enabled-extensions", [*ids, config.UUID])
+                disabled = shell.get_strv("disabled-extensions")
+                shell.set_strv("disabled-extensions", [x for x in disabled if x != config.UUID])
+            return "Sign out and back in so GNOME can load the Proofmark extension."
+        if enable and info.get("state") != 1:
+            # The enable call starts loading the extension asynchronously.
+            # Only Save's worker may wait here, never the GTK main loop.
+            call("EnableExtension")
+            for delay in (0.05, 0.1, 0.2, 0.4, 0.8):
+                sleep(delay)
+                info = call("GetExtensionInfo")
+                if info.get("state") == 1:
+                    break
+        if info.get("state") == 1:
+            return ""
+        return "Enable Proofmark in GNOME Extensions to see suggestions."
+    except GLib.Error:
+        return "Open Proofmark in a GNOME desktop session to enable the extension."
+
+
+class Preferences(Adw.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="Proofmark", default_width=568, default_height=680)
+        error = ""
+        try:
+            self.saved = config.load()
+        except ValueError as exc:
+            self.saved, error = config.Settings(), str(exc)
+        prefs = self.saved
+        self.busy = False
+        self.dirty = False
+        self.dialog = None
+        self.set_icon_name(config.APP_ID)
+        bar = Adw.HeaderBar()
+        self.save_button = Gtk.Button(label="Save", css_classes=["suggested-action"])
+        self.save_button.connect("clicked", lambda *_: self.run(save=True))
+        bar.pack_end(self.save_button)
+        shortcuts = Gtk.Button(
+            icon_name="preferences-desktop-keyboard-shortcuts-symbolic",
+            tooltip_text="Keyboard shortcuts",
+        )
+        shortcuts.connect("clicked", self.shortcuts)
+        bar.pack_start(shortcuts)
+        self.toolbar = Adw.ToolbarView()
+        self.toolbar.add_top_bar(bar)
+        self.page = Adw.PreferencesPage()
+        self.toolbar.set_content(self.page)
+        self.toasts = Adw.ToastOverlay(child=self.toolbar)
+        self.set_content(self.toasts)
+        self.banner = Adw.Banner()
+        self.toolbar.add_top_bar(self.banner)
+        self.warn(error or (extension_status() if prefs.enabled else ""))
+
+        self.enabled = Adw.SwitchRow(
+            title="Check as I type",
+            active=prefs.enabled,
+            subtitle="Read nearby text in the focused field. Skip password fields and excluded apps.",
+        )
+        self.grammar = Adw.SwitchRow(title="English grammar", active=prefs.grammar)
+        self.language = combo("Spelling dictionary", LANGUAGES, prefs.language)
+        self.guide = action(
+            "Review suggestions", self.shortcuts, subtitle="Click an underline or press Super + Alt + P."
+        )
+        group(self.page, "", self.enabled, self.language, self.grammar, self.guide)
+
+        self.exceptions = set(prefs.excluded)
+        self.exclusions = group(self.page, "Excluded apps")
+        self.add_app = action("Exclude an app", self.choose_app)
+        self.exclusions.add(self.add_app)
+        self.app_rows = []
+        self.render_apps()
+
+        self.provider = combo("Provider", {k: v[0] for k, v in PROVIDERS.items()}, prefs.provider)
+        self.url = Adw.EntryRow(title="API endpoint", text=prefs.url)
+        self.model = Adw.EntryRow(title="Model ID", text=prefs.model)
+        self.key = Adw.PasswordEntryRow(title="API key")
+        self.forget = Adw.SwitchRow(
+            title="Remove saved key",
+            subtitle="Saving will disconnect this provider and delete its key from the keyring.",
+        )
+        self.style = combo("Rewrite style", STYLES, prefs.style)
+        self.automatic = Adw.SwitchRow(
+            title="Check with the model as I type",
+            active=prefs.automatic,
+            subtitle="Check the current sentence after a typing pause.",
+        )
+        self.consent = Adw.SwitchRow(title="Allow sending text", use_markup=False)
+        self.test = action(
+            "Test connection",
+            lambda *_: self.run(save=False),
+            subtitle="Send only the sample “I has a pen.”",
+        )
+        self.model_group = group(
+            self.page,
+            "Language model",
+            self.provider,
+            self.url,
+            self.model,
+            self.key,
+            self.forget,
+            self.style,
+            self.automatic,
+            self.consent,
+            self.test,
+        )
+        self.provider.connect("notify::selected", self.provider_changed)
+        for row in (self.url, self.model):
+            row.connect("changed", self.destination_changed)
+        self.automatic.connect("notify::active", self.destination_changed)
+        self.url.connect("changed", lambda *_: self.key.set_text(""))
+        self.forget.connect("notify::active", self.forget_changed)
+        self.refresh_provider()
+        self.consent.set_active(bool(prefs.consent and prefs.consent == prefs.destination))
+        for rows, signal in (
+            ((self.url, self.model, self.key), "changed"),
+            ((self.language, self.style, self.provider), "notify::selected"),
+            ((self.enabled, self.grammar, self.automatic, self.consent, self.forget), "notify::active"),
+        ):
+            for row in rows:
+                row.connect(signal, self.modified)
+        self.connect("close-request", self.close_request)
+        self.save_button.set_sensitive(bool(error))
+
+    def modified(self, *_):
+        self.dirty = True
+        self.save_button.set_sensitive(True)
+        self.warn("")
+
+    def warn(self, message):
+        self.banner.set_title(message)
+        self.banner.set_revealed(bool(message))
+
+    def close_request(self, *_):
+        if self.busy:
+            return True
+        if not self.dirty:
+            return False
+        dialog = Adw.AlertDialog(heading="Save changes?", body="Unsaved settings will be lost.")
+        dialog.add_response("cancel", "Cancel")
+        dialog.add_response("discard", "Discard")
+        dialog.add_response("save", "Save")
+        dialog.set_default_response("save")
+        dialog.set_close_response("cancel")
+        dialog.set_response_appearance("save", Adw.ResponseAppearance.SUGGESTED)
+
+        def finish(_, result):
+            if result == "discard":
+                self.destroy()
+            elif result == "save":
+                self.run(save=True, close=True)
+
+        dialog.connect("response", finish)
+        dialog.present(self)
+        return True
+
+    def show_dialog(self, title, child, height=500):
+        self.dialog = Adw.Dialog(title=title, content_width=430, content_height=height)
+        toolbar = Adw.ToolbarView(content=child)
+        toolbar.add_top_bar(Adw.HeaderBar())
+        self.dialog.set_child(toolbar)
+        self.dialog.present(self)
+
+    def shortcuts(self, *_):
+        page = Adw.PreferencesPage()
+        keys = group(page, "Hold Super + Alt")
+        for title, key in (
+            ("Review or show next", "P"),
+            ("Apply suggestion", "Return"),
+            ("Ignore suggestion", "I"),
+            ("Check with model", "C"),
+            ("Rewrite", "R"),
+            ("Pause or resume", "B"),
+        ):
+            row = Adw.ActionRow(title=title)
+            row.add_suffix(Gtk.ShortcutLabel(accelerator=key))
+            keys.add(row)
+        group(
+            page,
+            "",
+            Adw.ActionRow(
+                title="Press Esc to close a suggestion.",
+                subtitle="Model shortcuts use your selection or the sentence at the cursor.",
+            ),
+        )
+        self.show_dialog("Keyboard shortcuts", page)
+
+    def render_apps(self):
+        for row in self.app_rows:
+            self.exclusions.remove(row)
+        self.app_rows.clear()
+        for name in sorted(self.exceptions):
+            info = (
+                GioUnix.DesktopAppInfo.new(name)
+                if name.endswith(".desktop") and "/" not in name
+                else None
+            )
+            row = Adw.ActionRow(title=info.get_display_name() if info else name, use_markup=False)
+            if info:
+                row.set_subtitle(name)
+            button = Gtk.Button(
+                icon_name="list-remove-symbolic",
+                css_classes=["flat"],
+                tooltip_text="Stop excluding " + row.get_title(),
+                valign=Gtk.Align.CENTER,
+            )
+            button.connect("clicked", lambda _, app=name: self.exclude(app, False))
+            row.add_suffix(button)
+            self.exclusions.add(row)
+            self.app_rows.append(row)
+
+    def exclude(self, name, add):
+        if add:
+            if not name.strip():
+                return
+            self.exceptions.add(name.strip())
+            self.dialog.close()
+        else:
+            self.exceptions.remove(name)
+        self.modified()
+        self.render_apps()
+
+    def choose_app(self, *_):
+        box = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=12,
+            margin_top=12,
+            margin_bottom=12,
+            margin_start=12,
+            margin_end=12,
+        )
+        search = Gtk.SearchEntry(placeholder_text="Search apps or enter an exact app ID")
+        box.append(search)
+        apps = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"])
+        scroll = Gtk.ScrolledWindow(vexpand=True, child=apps, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        box.append(scroll)
+        for info in sorted(Gio.AppInfo.get_all(), key=lambda i: i.get_display_name().casefold()):
+            name = info.get_id()
+            if not name or not info.should_show() or name in self.exceptions:
+                continue
+            row = Adw.ActionRow(
+                title=info.get_display_name(), subtitle=name, activatable=True, use_markup=False
+            )
+            if info.get_icon():
+                row.add_prefix(Gtk.Image(gicon=info.get_icon(), pixel_size=28))
+            row.connect("activated", lambda _, item=name: self.exclude(item, True))
+            apps.append(row)
+        apps.set_filter_func(
+            lambda row: (
+                search.get_text().casefold() in (row.get_title() + " " + row.get_subtitle()).casefold()
+            )
+        )
+        exact = Gtk.Button(label="Exclude exact name", sensitive=False)
+        exact.connect("clicked", lambda *_: self.exclude(search.get_text(), True))
+        box.append(exact)
+
+        def filter_apps(*_):
+            apps.invalidate_filter()
+            exact.set_sensitive(bool(search.get_text().strip()))
+
+        search.connect("search-changed", filter_apps)
+        self.show_dialog("Exclude an app", box)
+        search.grab_focus()
+
+    def provider_changed(self, *_):
+        provider = selected(self.provider, PROVIDERS)
+        self.key.set_text("")
+        self.forget.set_active(False)
+        self.automatic.set_active(False)
+        self.url.set_text(self.saved.url if provider == self.saved.provider else PROVIDERS[provider][1])
+        self.model.set_text(self.saved.model if provider == self.saved.provider else "")
+        self.destination_changed()
+
+    def destination_changed(self, *_):
+        self.consent.set_active(False)
+        self.refresh_provider()
+
+    def forget_changed(self, *_):
+        self.key.set_sensitive(not self.forget.get_active())
+        self.test.set_sensitive(not self.forget.get_active())
+        self.key.set_text("")
+
+    def refresh_provider(self):
+        provider = selected(self.provider, PROVIDERS)
+        on = provider != "off"
+        url = self.url.get_text().strip()
+        same = provider == self.saved.provider and url == self.saved.url and self.saved.use_key
+        for row in (self.model, self.style, self.automatic, self.test, self.key):
+            row.set_visible(on)
+        title = "API key (optional)" if provider in LOCAL | {"custom"} else "API key"
+        self.key.set_title("Saved API key (type to replace)" if same else title)
+        self.forget.set_visible(bool(same and on))
+        if not same:
+            self.forget.set_active(False)
+        self.url.set_visible(provider in LOCAL | {"custom"})
+        try:
+            remote = config.Settings(provider=provider, url=url).remote
+        except ValueError:
+            remote = True
+        self.consent.set_visible(on and remote)
+        scope = (
+            "Also send the current sentence after typing pauses. " if self.automatic.get_active() else ""
+        )
+        self.consent.set_subtitle(
+            f"Send the selection or current sentence to {url or 'the configured endpoint'}. "
+            + scope
+            + "Provider fees and retention policies may apply."
+        )
+        if not on:
+            description = "Spelling and English grammar run on this device."
+        elif remote:
+            description = "Use Super + Alt + C to proofread or Super + Alt + R to rewrite."
+        else:
+            description = "Use a local model. Check that your server keeps requests on this device."
+        self.model_group.set_description(description)
+        self.automatic.set_subtitle(
+            "Send the current sentence after a typing pause."
+            if remote
+            else "Check the current sentence after a typing pause."
+        )
+
+    def values(self):
+        provider = selected(self.provider, PROVIDERS)
+        url = self.url.get_text().strip()
+        saved = self.saved
+        keep = (
+            saved.provider == provider
+            and url == saved.url
+            and saved.use_key
+            and not self.forget.get_active()
+        )
+        prefs = config.Settings(
+            enabled=self.enabled.get_active(),
+            grammar=self.grammar.get_active(),
+            language=selected(self.language, LANGUAGES),
+            excluded=tuple(sorted(self.exceptions)),
+            style=selected(self.style, STYLES),
+            provider=provider,
+            url=url,
+            model=self.model.get_text().strip(),
+            automatic=self.automatic.get_active(),
+            use_key=keep or bool(self.key.get_text().strip()),
+        )
+        if self.forget.get_active():
+            return replace(
+                prefs, provider="off", url="", model="", automatic=False, use_key=False
+            ).validate()
+        if self.consent.get_active():
+            prefs = replace(prefs, consent=prefs.destination)
+        if provider not in LOCAL | {"off", "custom"} and not prefs.use_key:
+            raise ValueError("Enter the API key for this provider.")
+        return prefs.validate()
+
+    def run(self, save, close=False):
+        if self.busy:
+            return
+        try:
+            prefs = self.values()
+            if save and prefs.language != "off":
+                import enchant
+
+                if not enchant.dict_exists(prefs.language):
+                    raise ValueError(
+                        "Install the Hunspell dictionary for this language or switch spelling off."
+                    )
+        except ValueError as exc:
+            self.warn(str(exc))
+            return
+        key = self.key.get_text().strip()
+        forget = self.forget.get_active()
+        self.busy = True
+        self.toolbar.set_sensitive(False)
+        self.warn("Saving…" if save else "Checking the sample…")
+
+        def worker():
+            problem, notice = "", ""
+            try:
+                if save:
+                    if key:
+                        keyring(prefs, "store", key)
+                    if forget:
+                        keyring(self.saved, "clear")
+                    config.save(prefs)
+                    if prefs.enabled:
+                        notice = extension_status(True)
+                else:
+                    token = key or (keyring(prefs) if prefs.use_key else "")
+                    model.check(prefs, "I has a pen.", key=token)
+            except ValueError as exc:
+                problem = str(exc)
+            except Exception:
+                problem = "Couldn’t save settings." if save else "Couldn’t test the connection."
+            GLib.idle_add(finish, problem, notice)
+
+        def finish(problem, notice):
+            self.busy = False
+            self.toolbar.set_sensitive(True)
+            if problem:
+                self.warn(problem)
+                return
+            if save:
+                self.saved = prefs
+                if forget:
+                    self.provider.set_selected(0)
+                self.key.set_text("")
+                self.forget.set_active(False)
+                self.refresh_provider()
+                self.save_button.set_sensitive(False)
+                self.dirty = False
+            self.warn(notice)
+            if save and close and not notice:
+                self.destroy()
+            elif not notice:
+                self.toasts.add_toast(
+                    Adw.Toast(title="Settings saved" if save else "The model responded.")
+                )
+
+        Thread(target=worker, daemon=True).start()
+
+
+def main():
+    app = Adw.Application(application_id=config.APP_ID)
+    app.connect("activate", lambda a: (a.get_active_window() or Preferences(a)).present())
+    return app.run(None)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

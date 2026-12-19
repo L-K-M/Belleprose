@@ -1,0 +1,10 @@
+<schemalist>
+  <schema id="org.gnome.shell.extensions.proofmark" path="/org/gnome/shell/extensions/proofmark/">
+    <key name="proofmark-review" type="as"><default>['&lt;Super&gt;&lt;Alt&gt;p']</default></key>
+    <key name="proofmark-apply" type="as"><default>['&lt;Super&gt;&lt;Alt&gt;Return']</default></key>
+    <key name="proofmark-ignore" type="as"><default>['&lt;Super&gt;&lt;Alt&gt;i']</default></key>
+    <key name="proofmark-check" type="as"><default>['&lt;Super&gt;&lt;Alt&gt;c']</default></key>
+    <key name="proofmark-rewrite" type="as"><default>['&lt;Super&gt;&lt;Alt&gt;r']</default></key>
+    <key name="proofmark-pause" type="as"><default>['&lt;Super&gt;&lt;Alt&gt;b']</default></key>
+  </schema>
+</schemalist>

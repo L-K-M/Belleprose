@@ -1,0 +1,8 @@
+{
+  "uuid": "proofmark@adartes.ch",
+  "name": "Proofmark",
+  "description": "Review spelling, grammar and rewrites in the focused text field.",
+  "shell-version": ["49", "50", "51"],
+  "settings-schema": "org.gnome.shell.extensions.proofmark",
+  "version": 1
+}

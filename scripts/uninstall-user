@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -eu
+cd "$HOME/.local"
+[[ -e share/proofmark/proofmark/service.py ]] || { echo 'No user installation found.' >&2; exit 1; }
+gnome-extensions disable proofmark@adartes.ch || true
+systemctl --user stop proofmark.service || true
+rm -f bin/proofmark share/applications/ch.adartes.Proofmark.desktop \
+    share/icons/hicolor/scalable/apps/ch.adartes.Proofmark.svg \
+    share/dbus-1/services/ch.adartes.Proofmark.Service.service share/systemd/user/proofmark.service
+rm -rf share/proofmark/proofmark share/gnome-shell/extensions/proofmark@adartes.ch
+rmdir share/proofmark || true
+systemctl --user daemon-reload || true
+echo 'Removed Proofmark. Your settings and keyring entries were kept.'

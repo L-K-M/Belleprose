@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Proofmark
+Comment=Check spelling and grammar as you type
+Keywords=proofread;writing;spelling;grammar;rewrite;
+Exec=proofmark
+Icon=ch.adartes.Proofmark
+Terminal=false
+Categories=Utility;TextTools;GNOME;GTK;
+StartupNotify=true

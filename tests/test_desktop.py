@@ -1,0 +1,114 @@
+"""AT-SPI policy and asynchronous result tests. Run with Fedora's python3-gobject."""
+
+import threading
+import unittest
+from concurrent.futures import Future
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from proofmark.config import Settings
+from proofmark.engine import Snapshot
+from proofmark.types import Edit
+
+try:
+    from proofmark.access import A, Field
+    from proofmark.service import Service
+except (ImportError, ValueError):
+    A = None
+
+
+@unittest.skipIf(A is None, "requires AT-SPI introspection")
+class DesktopTests(unittest.TestCase):
+    def field(self, role=None, attributes=None, app="notes", pid=134):
+        node = Mock()
+        node.get_process_id.return_value = pid
+        node.get_role.return_value = role or A.Role.TEXT
+        node.get_name.return_value = "Message"
+        node.get_application.return_value.get_name.return_value = app
+        node.get_attributes.return_value = attributes or {}
+        node.get_state_set.return_value.contains.side_effect = lambda state: (
+            state in [A.StateType.FOCUSED, A.StateType.EDITABLE]
+        )
+        return Field(node, 134, app, Settings(enabled=True, excluded=("vault.desktop",)))
+
+    def test_deny_before_reading(self):
+        self.assertTrue(self.field().allowed())
+        for field in [
+            self.field(A.Role.PASSWORD_TEXT),
+            self.field(A.Role.TERMINAL),
+            self.field(attributes={"text-input-type": "password"}),
+            self.field(attributes={"autocomplete": "one-time-code"}),
+            self.field(app="VaUlt"),
+            self.field(pid=78),
+        ]:
+            field.count = Mock()
+            with self.assertRaises(ValueError):
+                field.snapshot()
+            field.count.assert_not_called()
+
+    def test_shell_owner_is_required(self):
+        daemon = Service.__new__(Service)
+        daemon.shell = ":1.42"
+        invoke = Mock()
+        daemon.action = Mock()
+        daemon.invoke(None, ":1.99", None, None, "Action", None, invoke)
+        daemon.action.assert_not_called()
+        invoke.return_dbus_error.assert_called_once()
+
+    def test_stale_result_and_stale_button_cannot_apply(self):
+        daemon = Service.__new__(Service)
+        daemon.revision = 7
+        daemon.display_id = 88
+        daemon.listening = True
+        daemon.field = Mock()
+        daemon.publish = Mock()
+        daemon.complete(6, "model", Future(), True)
+        daemon.action("apply", 87, 0)
+        daemon.field.assert_not_called()
+        daemon.publish.assert_not_called()
+
+    def test_changed_field_invalidates_response(self):
+        daemon = Service.__new__(Service)
+        daemon.revision = 1
+        daemon.snapshot = Snapshot("hello", 0, 5, 5)
+        daemon.field = Mock()
+        daemon.field().snapshot.return_value = Snapshot("bye", 0, 3, 3)
+        daemon.publish, daemon.reset = Mock(), Mock()
+        future = Future()
+        future.set_result([Edit(0, 5, "wow", "Test.", "model")])
+        daemon.complete(1, "model", future, True)
+        daemon.reset.assert_called_once()
+        daemon.publish.assert_not_called()
+
+    def test_cancelled_queued_request_after_consent_change(self):
+        daemon = Service.__new__(Service)
+        daemon.snapshot = Snapshot("A private sentence.", 0, 19, 19)
+        daemon.field = Mock()
+        daemon.field().snapshot.return_value = daemon.snapshot
+        daemon.settings = Settings(
+            provider="ollama", enabled=True, model="test", url="http://127.0.0.1:11434/api/chat"
+        )
+        daemon.submit, daemon.publish = Mock(), Mock()
+        daemon.cancelled = threading.Event()
+        daemon.ask("check")
+        job = daemon.submit.call_args.args[1]
+        with (
+            patch("proofmark.service.current_settings", return_value=Settings()),
+            patch("http.client.HTTPConnection") as connection,
+        ):
+            self.assertEqual(job(), [])
+            connection.return_value.request.assert_not_called()
+
+    def test_focus_loss_clears_session(self):
+        daemon = Service.__new__(Service)
+        node = object()
+        daemon.listening = True
+        daemon.node = node
+        daemon.cancelled = stop = threading.Event()
+        daemon.futures, daemon.timers, daemon.ignored = {}, {}, [(1, "old")]
+        daemon.revision, daemon.last_update = 3, None
+        daemon.event(SimpleNamespace(source=node, type="object:state-changed:focused", detail1=0))
+        self.assertTrue(stop.is_set())
+        self.assertIsNone(daemon.node)
+        self.assertFalse(daemon.ignored)
+        self.assertIsNone(daemon.snapshot)
