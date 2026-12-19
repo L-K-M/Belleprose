@@ -25,7 +25,11 @@ app=ch.adartes.Belleprose
 ext=$dest/share/gnome-shell/extensions/belleprose@adartes.ch
 install -Dm755 data/belleprose "$dest/bin/belleprose"
 install -Dm644 data/$app.desktop "$dest/share/applications/$app.desktop"
-install -Dm644 data/$app.svg "$dest/share/icons/hicolor/scalable/apps/$app.svg"
+icons=$dest/share/icons/hicolor
+for icon in data/icons/*.png; do
+    size=${icon##*/}
+    install -Dm644 "$icon" "$icons/${size%.png}/apps/$app.png"
+done
 install -Dm644 -t "$dest/share/belleprose/belleprose" belleprose/*.py
 install -Dm644 -t "$ext" extension/{metadata.json,extension.js,stylesheet.css}
 install -Dm644 -t "$ext/schemas" extension/schemas/*.xml
@@ -35,6 +39,12 @@ for path in "$units/belleprose.service" "share/dbus-1/services/$app.Service.serv
     sed -i "s|@PREFIX@|$prefix|g" "$dest/$path"
 done
 if [[ $1 == --user ]]; then
+    # Retire the 0.1.1 launcher icon while preserving any user replacement.
+    old=$icons/scalable/apps/$app.svg
+    if [[ -f $old && $(sha256sum "$old") == 1b4aacdd5600642825cb515dd397699a2b0807582683107816e36a9c09ca4351* ]]; then
+        unlink "$old"
+    fi
+    gtk-update-icon-cache -qtf "$icons" || true
     systemctl --user daemon-reload || true
     systemctl --user try-restart belleprose.service || true
     echo 'Open Belleprose from Activities, choose your settings and click Save. Sign out and back in to load new extension code.'

@@ -1,3 +1,5 @@
+<img src="data/icons/192x192.png" width="96" height="96" alt="">
+
 # Belleprose
 
 Belleprose checks spelling and English grammar in editable GNOME text fields. Click an underline to review the original, the proposed change and a brief explanation. You decide which changes to apply.
@@ -11,7 +13,7 @@ Use the local RPM in `dist/` on a GNOME desktop. This build targets GNOME Shell 
 ```sh
 cd dist
 sha256sum -c SHA256SUMS
-sudo dnf install ./belleprose-0.1.1-1.fc44.noarch.rpm
+sudo dnf install ./belleprose-0.1.2-1.fc44.noarch.rpm
 ```
 
 This is an unsigned local build. The checksums help detect damage in transit. Install only a copy from a trusted source. The package adds no software repository. Install subsequent builds manually with DNF and sign out and back in to reload extension code.
