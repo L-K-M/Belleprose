@@ -6,19 +6,24 @@ from concurrent.futures import Future
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from proofmark.config import Settings
-from proofmark.engine import Snapshot
-from proofmark.types import Edit
+from belleprose.config import Settings
+from belleprose.engine import Snapshot
+from belleprose.types import Edit
 
 try:
-    from proofmark.access import A, Field
-    from proofmark.service import Service
+    from belleprose.access import A, Field
+    from belleprose.service import Service
 except (ImportError, ValueError):
     A = None
 
 
 @unittest.skipIf(A is None, "requires AT-SPI introspection")
 class DesktopTests(unittest.TestCase):
+    def test_missing_excluded_launcher_has_no_display_info(self):
+        from belleprose.preferences import desktop_info
+
+        self.assertIsNone(desktop_info("ch.adartes.Belleprose.Missing.desktop"))
+
     def field(self, role=None, attributes=None, app="notes", pid=134):
         node = Mock()
         node.get_process_id.return_value = pid
@@ -93,7 +98,7 @@ class DesktopTests(unittest.TestCase):
         daemon.ask("check")
         job = daemon.submit.call_args.args[1]
         with (
-            patch("proofmark.service.current_settings", return_value=Settings()),
+            patch("belleprose.service.current_settings", return_value=Settings()),
             patch("http.client.HTTPConnection") as connection,
         ):
             self.assertEqual(job(), [])

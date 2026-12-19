@@ -1,13 +1,26 @@
 #!/usr/bin/env bash
 set -eu
+case "$*" in
+    "") name=belleprose; title=Belleprose ;;
+    --proofmark) name=proofmark; title=Proofmark ;;
+    *) echo 'Usage: scripts/uninstall-user [--proofmark]' >&2; exit 2 ;;
+esac
 cd "$HOME/.local"
-[[ -e share/proofmark/proofmark/service.py ]] || { echo 'No user installation found.' >&2; exit 1; }
-gnome-extensions disable proofmark@adartes.ch || true
-systemctl --user stop proofmark.service || true
-rm -f bin/proofmark share/applications/ch.adartes.Proofmark.desktop \
-    share/icons/hicolor/scalable/apps/ch.adartes.Proofmark.svg \
-    share/dbus-1/services/ch.adartes.Proofmark.Service.service share/systemd/user/proofmark.service
-rm -rf share/proofmark/proofmark share/gnome-shell/extensions/proofmark@adartes.ch
-rmdir share/proofmark || true
+app=ch.adartes.$title
+pkg=share/$name/$name
+ext=share/gnome-shell/extensions/$name@adartes.ch
+[[ -f $pkg/service.py && -f share/applications/$app.desktop ]] || {
+    echo "No $title user installation found." >&2; exit 1
+}
+gnome-extensions disable "$name@adartes.ch" || true
+systemctl --user stop "$name.service" || true
+for path in "bin/$name" "share/applications/$app.desktop" \
+    "share/icons/hicolor/scalable/apps/$app.svg" "share/dbus-1/services/$app.Service.service" \
+    "share/systemd/user/$name.service" "$ext"/{metadata.json,extension.js,stylesheet.css} \
+    "$ext/schemas/org.gnome.shell.extensions.$name.gschema.xml" "$ext/schemas/gschemas.compiled" \
+    "$pkg"/{__init__,access,config,engine,keys,model,preferences,rules,service,types}.py; do
+    if [[ -f $path ]]; then unlink "$path"; fi
+done
+rmdir --ignore-fail-on-non-empty "$ext/schemas" "$ext" "$pkg" "share/$name" || true
 systemctl --user daemon-reload || true
-echo 'Removed Proofmark. Your settings and keyring entries were kept.'
+echo "Removed $title. Your settings and keyring entries were kept."

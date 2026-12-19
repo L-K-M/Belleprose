@@ -7,9 +7,9 @@ from pathlib import Path
 from threading import Thread
 from unittest.mock import patch
 
-from proofmark import config, model
-from proofmark.config import Settings
-from proofmark.types import Edit
+from belleprose import config, keys, model
+from belleprose.config import Settings
+from belleprose.types import Edit
 
 CORRECTION = {"original": "I has", "replacement": "I have", "explanation": "Agreement."}
 VALID = json.dumps({"corrections": [CORRECTION]})
@@ -36,7 +36,44 @@ class ConfigTests(unittest.TestCase):
         self.assertFalse(s.allows("ORG.GNOME.TextEditor"))
         self.assertFalse(s.allows("different", "Editor"))
         self.assertFalse(s.allows(config.APP_ID))
+        self.assertFalse(s.allows("ch.adartes.Proofmark.desktop"))
         self.assertTrue(s.allows("noneditor"))
+
+    def test_previous_settings_require_save_before_checking(self):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(config, "PATH", Path(tmp) / "belleprose/settings.json"),
+            patch.object(config, "LEGACY_PATH", Path(tmp) / "old.json"),
+        ):
+            old = provider("openai", automatic=True, excluded=("notes",))
+            data = vars(old).copy()
+            del data["legacy_key"]
+            original = json.dumps(data)
+            config.LEGACY_PATH.write_text(original)
+            prefs = config.load(legacy=True)
+            self.assertEqual(prefs, replace(old, legacy_key=True))
+            self.assertEqual(config.load(), Settings())
+            self.assertFalse(config.PATH.exists())
+            config.save(prefs)
+            self.assertEqual(config.load(), prefs)
+            self.assertEqual(config.LEGACY_PATH.read_text(), original)
+            data["model"] = "changed"
+            config.LEGACY_PATH.write_text(json.dumps(data))
+            with self.assertRaises(ValueError):
+                config.load(legacy=True)
+            self.assertEqual(config.load(), prefs)
+
+    def test_imported_key_remains_bound_to_one_keyring_entry(self):
+        with patch("belleprose.keys.subprocess.run") as run:
+            run.return_value.returncode = 0
+            for legacy, app in [(False, "belleprose"), (True, "proofmark")]:
+                prefs = provider("custom", url="https://example.org/chat", legacy_key=legacy)
+                for op in ("lookup", "store", "clear"):
+                    keys.keyring(prefs, op)
+                    self.assertEqual(
+                        run.call_args.args[0][-6:],
+                        ["application", app, "provider", "custom", "endpoint", prefs.url],
+                    )
 
     def test_atomic_roundtrip_and_invalid_config(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(config, "PATH", Path(tmp) / "settings"):

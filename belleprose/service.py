@@ -12,7 +12,7 @@ from .access import A, Field
 from .keys import keyring
 
 BUS = config.APP_ID + ".Service"
-PATH = "/ch/adartes/Proofmark"
+PATH = "/ch/adartes/Belleprose"
 XML = f"""<node><interface name="{BUS}">
 <method name="Window"><arg type="s" direction="in"/><arg type="i" direction="in"/>
 <arg type="s" direction="in"/></method>
@@ -101,7 +101,7 @@ class Service:
 
     def invoke(self, bus, sender, path, interface, method, params, invocation):
         if sender != self.shell:
-            invocation.return_dbus_error(BUS + ".Denied", "Only GNOME Shell can control Proofmark.")
+            invocation.return_dbus_error(BUS + ".Denied", "Only GNOME Shell can control Belleprose.")
             return
         invocation.return_value(None)
         try:
@@ -210,7 +210,7 @@ class Service:
         try:
             settings = self.settings
             if settings.provider == "off":
-                raise ValueError("Choose a language model in Proofmark settings.")
+                raise ValueError("Choose a language model in Belleprose settings.")
             if self.field().snapshot() != self.snapshot:
                 raise ValueError(engine.STALE)
             offset, text = self.snapshot.scope()
@@ -290,7 +290,7 @@ class Service:
             return
         if not self.listening:
             self.publish(
-                "Resume checking." if self.paused else "Turn on checking in Proofmark settings.", True
+                "Resume checking." if self.paused else "Turn on checking in Belleprose settings.", True
             )
             return
         if command == "review":

@@ -1,16 +1,18 @@
-Name: proofmark
-Version: 0.1.0
+Name: belleprose
+Version: 0.1.1
 Release: 1%{?dist}
 Summary: Review spelling, grammar and rewrites in GNOME text fields
 License: LicenseRef-Proprietary
 Source0: %{name}-%{version}.tar.gz
 BuildArch: noarch
+Obsoletes: proofmark = 0.1.0-1.fc44
 BuildRequires: glib2-devel
 BuildRequires: desktop-file-utils
 BuildRequires: systemd-rpm-macros
 BuildRequires: python3
 BuildRequires: python3-gobject
 BuildRequires: at-spi2-core
+BuildRequires: libadwaita >= 1.5
 Requires: python3 >= 3.11
 Requires: python3-gobject
 Requires: python3-enchant
@@ -21,7 +23,7 @@ Requires: libadwaita >= 1.5
 Requires: gnome-shell >= 49
 Requires: gnome-shell < 52
 %description
-Proofmark checks prose locally, with an optional language model for
+Belleprose checks prose locally, with an optional language model for
 contextual review and rewriting. Enable checking from the settings window.
 
 %prep
@@ -32,28 +34,31 @@ contextual review and rewriting. Enable checking from the settings window.
 DESTDIR=%{buildroot} bash scripts/install --package
 
 %check
-desktop-file-validate %{buildroot}%{_datadir}/applications/ch.adartes.Proofmark.desktop
+desktop-file-validate %{buildroot}%{_datadir}/applications/ch.adartes.Belleprose.desktop
 python3 -m unittest discover -s tests
 
 %post
-%systemd_user_post proofmark.service
+%systemd_user_post belleprose.service
 
 %preun
-%systemd_user_preun proofmark.service
+%systemd_user_preun belleprose.service
 
 %postun
-%systemd_user_postun_with_restart proofmark.service
+%systemd_user_postun_with_restart belleprose.service
 
 %files
 %doc README.md docs
-%{_bindir}/proofmark
-%{_datadir}/proofmark/
-%{_datadir}/gnome-shell/extensions/proofmark@adartes.ch/
-%{_datadir}/applications/ch.adartes.Proofmark.desktop
-%{_datadir}/icons/hicolor/scalable/apps/ch.adartes.Proofmark.svg
-%{_datadir}/dbus-1/services/ch.adartes.Proofmark.Service.service
-%{_userunitdir}/proofmark.service
+%{_bindir}/belleprose
+%{_datadir}/belleprose/
+%{_datadir}/gnome-shell/extensions/belleprose@adartes.ch/
+%{_datadir}/applications/ch.adartes.Belleprose.desktop
+%{_datadir}/icons/hicolor/scalable/apps/ch.adartes.Belleprose.svg
+%{_datadir}/dbus-1/services/ch.adartes.Belleprose.Service.service
+%{_userunitdir}/belleprose.service
 
 %changelog
+* Sat Dec 19 2026 Belleprose developers - 0.1.1-1
+- Rename the app and offer to import Proofmark preferences.
+
 * Sat Dec 19 2026 Proofmark developers - 0.1.0-1
 - Initial Fedora build.

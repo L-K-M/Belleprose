@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=ch.adartes.Belleprose.Service
+Exec=@PREFIX@/bin/belleprose --service
+SystemdService=belleprose.service

@@ -1,7 +1,7 @@
 """Offline English grammar and typo rules.
 
 Pure standard library (``re`` only): no network, no dictionary spelling.
-``check`` returns sorted, non-overlapping :class:`~proofmark.types.Edit`
+``check`` returns sorted, non-overlapping :class:`~belleprose.types.Edit`
 objects with Python codepoint offsets. Candidates that fall inside URLs,
 e-mail addresses, inline code, quoted text or technical identifiers are
 dropped so the engine stays conservative.

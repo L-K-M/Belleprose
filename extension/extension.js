@@ -8,8 +8,8 @@ import St from 'gi://St';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-const BUS = 'ch.adartes.Proofmark.Service';
-const PATH = '/ch/adartes/Proofmark';
+const BUS = 'ch.adartes.Belleprose.Service';
+const PATH = '/ch/adartes/Belleprose';
 const actions = ['review', 'apply', 'ignore', 'check', 'rewrite', 'pause'];
 
 function label(text, style) {
@@ -21,13 +21,13 @@ function label(text, style) {
 }
 
 function button(title, callback, style = '') {
-    const widget = new St.Button({label: title, style_class: 'proofmark-button ' + style,
+    const widget = new St.Button({label: title, style_class: 'belleprose-button ' + style,
         accessible_name: title, can_focus: false, reactive: true});
     widget.connect('clicked', callback);
     return widget;
 }
 
-export default class Proofmark extends Extension {
+export default class Belleprose extends Extension {
     enable() {
         this._actors = [];
         this._handles = [];
@@ -51,7 +51,7 @@ export default class Proofmark extends Extension {
             }],
         ].map(([obj, event, cb]) => [obj, obj.connect(event, cb)]);
         for (const action of actions) {
-            Main.wm.addKeybinding('proofmark-' + action, this._keys,
+            Main.wm.addKeybinding('belleprose-' + action, this._keys,
                 Meta.KeyBindingFlags.IGNORE_AUTOREPEAT, Shell.ActionMode.NORMAL,
                 () => this._action(action));
         }
@@ -86,7 +86,7 @@ export default class Proofmark extends Extension {
                     bus.call_finish(result);
                 } catch {
                     if (this._alive && method === 'Action')
-                        Main.notify('Proofmark', 'Start the Proofmark service and try again.');
+                        Main.notify('Belleprose', 'Start the Belleprose service and try again.');
                 }
             });
     }
@@ -192,8 +192,8 @@ export default class Proofmark extends Extension {
             if (dx < 0 || dy < 0 || dx + width > frame.width || dy + height > frame.height ||
                 x < area.x || y < area.y || x + width > area.x + area.width || y > area.y + area.height)
                 return;
-            const style = ['proofmark-line', item.kind === 'spelling' ? 'proofmark-spell' : '',
-                this._open && i === this._index ? 'proofmark-selected' : ''].join(' ');
+            const style = ['belleprose-line', item.kind === 'spelling' ? 'belleprose-spell' : '',
+                this._open && i === this._index ? 'belleprose-selected' : ''].join(' ');
             const line = new St.Button({width: Math.max(width, 5), height: 3 * scale,
                 style_class: style, reactive: true, accessible_name: 'Review ' + item.old});
             line.connect('clicked', () => {
@@ -218,7 +218,7 @@ export default class Proofmark extends Extension {
             card.width = Math.min(366 * scale, area.width - 16 * scale);
         } else {
             card = new St.Button({label: message ? '!' : String(items.length),
-                style_class: 'proofmark-badge', reactive: true, accessible_name: 'Review suggestions'});
+                style_class: 'belleprose-badge', reactive: true, accessible_name: 'Review suggestions'});
             card.connect('clicked', () => this._action('review'));
         }
         this._place(card, 0, 0);
@@ -239,29 +239,29 @@ export default class Proofmark extends Extension {
 
     _card(item, message, total) {
         const sheet = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL,
-            style_class: 'proofmark-sheet', reactive: true});
+            style_class: 'belleprose-sheet', reactive: true});
         const content = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL,
-            style_class: 'proofmark-copy'});
+            style_class: 'belleprose-copy'});
         if (message)
-            content.add_child(label(message, 'proofmark-reason'));
+            content.add_child(label(message, 'belleprose-reason'));
         if (item) {
-            content.add_child(label(item.old, 'proofmark-original'));
-            content.add_child(label(item.new, 'proofmark-proposal'));
-            content.add_child(label(item.reason, 'proofmark-reason'));
+            content.add_child(label(item.old, 'belleprose-original'));
+            content.add_child(label(item.new, 'belleprose-proposal'));
+            content.add_child(label(item.reason, 'belleprose-reason'));
         }
         const scroll = new St.ScrollView({style: 'max-height: 220px;', overlay_scrollbars: true});
         scroll.set_policy(St.PolicyType.NEVER, St.PolicyType.AUTOMATIC);
         scroll.set_child(content);
         sheet.add_child(scroll);
-        const row = new St.BoxLayout({style_class: 'proofmark-buttons'});
+        const row = new St.BoxLayout({style_class: 'belleprose-buttons'});
         if (item) {
-            row.add_child(button('Apply', () => this._action('apply'), 'proofmark-accept'));
+            row.add_child(button('Apply', () => this._action('apply'), 'belleprose-accept'));
             row.add_child(button('Ignore', () => this._action('ignore')));
             if (total > 1)
                 row.add_child(button('Next', () => this._action('review')));
         } else if (!message.endsWith('…')) {
             row.add_child(button('Settings', () => {
-                Gio.DesktopAppInfo.new('ch.adartes.Proofmark.desktop')?.launch([], null);
+                Gio.DesktopAppInfo.new('ch.adartes.Belleprose.desktop')?.launch([], null);
                 this._close();
             }));
         }
@@ -278,7 +278,7 @@ export default class Proofmark extends Extension {
         for (const [obj, id] of this._signals)
             obj.disconnect(id);
         for (const action of actions)
-            Main.wm.removeKeybinding('proofmark-' + action);
+            Main.wm.removeKeybinding('belleprose-' + action);
         this._detach();
         this._clear();
         this._keys = null;

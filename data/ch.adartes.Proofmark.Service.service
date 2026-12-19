@@ -1,4 +1,0 @@
-[D-BUS Service]
-Name=ch.adartes.Proofmark.Service
-Exec=@PREFIX@/bin/proofmark --service
-SystemdService=proofmark.service

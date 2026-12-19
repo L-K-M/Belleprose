@@ -2,8 +2,8 @@
 
 import unittest
 
-from proofmark.rules import check
-from proofmark.types import Edit
+from belleprose.rules import check
+from belleprose.types import Edit
 
 
 def corrected(text: str) -> str:

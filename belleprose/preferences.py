@@ -25,6 +25,16 @@ def selected(row, mapping):
     return list(mapping)[row.get_selected()]
 
 
+def desktop_info(name):
+    if name.endswith(".desktop") and "/" not in name:
+        try:
+            return GioUnix.DesktopAppInfo.new(name)
+        except TypeError:
+            # PyGObject raises when the launcher is no longer installed.
+            pass
+    return None
+
+
 def group(page, title, *rows, description=""):
     section = Adw.PreferencesGroup(title=title, description=description)
     for row in rows:
@@ -67,7 +77,7 @@ def extension_status(enable=False):
                     shell.set_strv("enabled-extensions", [*ids, config.UUID])
                 disabled = shell.get_strv("disabled-extensions")
                 shell.set_strv("disabled-extensions", [x for x in disabled if x != config.UUID])
-            return "Sign out and back in so GNOME can load the Proofmark extension."
+            return "Sign out and back in so GNOME can load the Belleprose extension."
         if enable and info.get("state") != 1:
             # The enable call starts loading the extension asynchronously.
             # Only Save's worker may wait here, never the GTK main loop.
@@ -79,17 +89,18 @@ def extension_status(enable=False):
                     break
         if info.get("state") == 1:
             return ""
-        return "Enable Proofmark in GNOME Extensions to see suggestions."
+        return "Enable Belleprose in GNOME Extensions to see suggestions."
     except GLib.Error:
-        return "Open Proofmark in a GNOME desktop session to enable the extension."
+        return "Open Belleprose in a GNOME desktop session to enable the extension."
 
 
 class Preferences(Adw.ApplicationWindow):
     def __init__(self, app):
-        super().__init__(application=app, title="Proofmark", default_width=568, default_height=680)
+        super().__init__(application=app, title="Belleprose", default_width=568, default_height=680)
         error = ""
+        importing = not config.PATH.exists() and config.LEGACY_PATH.is_file()
         try:
-            self.saved = config.load()
+            self.saved = config.load(legacy=importing)
         except ValueError as exc:
             self.saved, error = config.Settings(), str(exc)
         prefs = self.saved
@@ -115,7 +126,10 @@ class Preferences(Adw.ApplicationWindow):
         self.set_content(self.toasts)
         self.banner = Adw.Banner()
         self.toolbar.add_top_bar(self.banner)
-        self.warn(error or (extension_status() if prefs.enabled else ""))
+        if importing:
+            self.warn(error or "Review your Proofmark settings and click Save to use them in Belleprose.")
+        else:
+            self.warn(error or (extension_status() if prefs.enabled else ""))
 
         self.enabled = Adw.SwitchRow(
             title="Check as I type",
@@ -185,7 +199,7 @@ class Preferences(Adw.ApplicationWindow):
             for row in rows:
                 row.connect(signal, self.modified)
         self.connect("close-request", self.close_request)
-        self.save_button.set_sensitive(bool(error))
+        self.save_button.set_sensitive(importing or bool(error))
 
     def modified(self, *_):
         self.dirty = True
@@ -255,11 +269,7 @@ class Preferences(Adw.ApplicationWindow):
             self.exclusions.remove(row)
         self.app_rows.clear()
         for name in sorted(self.exceptions):
-            info = (
-                GioUnix.DesktopAppInfo.new(name)
-                if name.endswith(".desktop") and "/" not in name
-                else None
-            )
+            info = desktop_info(name)
             row = Adw.ActionRow(title=info.get_display_name() if info else name, use_markup=False)
             if info:
                 row.set_subtitle(name)
@@ -405,6 +415,7 @@ class Preferences(Adw.ApplicationWindow):
             model=self.model.get_text().strip(),
             automatic=self.automatic.get_active(),
             use_key=keep or bool(self.key.get_text().strip()),
+            legacy_key=keep and saved.legacy_key,
         )
         if self.forget.get_active():
             return replace(

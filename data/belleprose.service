@@ -1,12 +1,12 @@
 [Unit]
-Description=Proofmark writing assistant
+Description=Belleprose writing assistant
 PartOf=graphical-session.target
 After=graphical-session-pre.target
 
 [Service]
 Type=dbus
-BusName=ch.adartes.Proofmark.Service
-ExecStart=@PREFIX@/bin/proofmark --service
+BusName=ch.adartes.Belleprose.Service
+ExecStart=@PREFIX@/bin/belleprose --service
 Restart=on-failure
 RestartSec=3
 NoNewPrivileges=yes

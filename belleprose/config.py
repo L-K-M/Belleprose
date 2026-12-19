@@ -8,9 +8,10 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
-PATH = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "proofmark/settings.json"
-APP_ID = "ch.adartes.Proofmark"
-UUID = "proofmark@adartes.ch"
+PATH = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "belleprose/settings.json"
+LEGACY_PATH = PATH.parent.parent / "proofmark/settings.json"
+APP_ID = "ch.adartes.Belleprose"
+UUID = "belleprose@adartes.ch"
 # Provider display name, complete API URL, protocol
 PROVIDERS = {
     "off": ("Off", "", ""),
@@ -53,6 +54,7 @@ class Settings:
     automatic: bool = False
     style: str = "clear"
     use_key: bool = False
+    legacy_key: bool = False
 
     @property
     def remote(self):
@@ -68,7 +70,9 @@ class Settings:
     def allows(self, *names):
         excluded = {identity(item) for item in self.excluded} | {
             identity(APP_ID),
+            "belleprose",
             "proofmark",
+            "ch.adartes.proofmark",
             "gnome-shell",
         }
         return self.enabled and not any(identity(name) in excluded for name in names)
@@ -78,6 +82,8 @@ class Settings:
             raise ValueError("Check your settings and try saving again.")
         if any(not isinstance(x, str) for x in self.excluded):
             raise ValueError("Enter a list of application names.")
+        if self.legacy_key and not self.use_key:
+            raise ValueError("Check the saved key for this provider.")
         if self.language not in LANGUAGES or self.style not in STYLES or self.provider not in PROVIDERS:
             raise ValueError("Choose a language, provider and rewrite style.")
         if self.provider == "off":
@@ -118,18 +124,22 @@ class Settings:
         return self
 
 
-def load():
+def load(*, legacy=False):
+    """Only the settings window previews a previous installation before Save."""
     try:
-        data = json.loads(PATH.read_text(encoding="utf-8"))
+        path = LEGACY_PATH if legacy else PATH
+        data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, dict) or not isinstance(data.get("excluded", []), list):
             raise ValueError
         data["excluded"] = tuple(data.get("excluded", []))
+        if legacy:
+            data["legacy_key"] = data.get("use_key", False)
         return Settings(**data).validate()
     except FileNotFoundError:
         return Settings()
     except (ValueError, TypeError, OSError, RecursionError):
         raise ValueError(
-            "Proofmark paused because its settings could not be read. Save them again."
+            "Belleprose paused because its settings could not be read. Save them again."
         ) from None
 
 

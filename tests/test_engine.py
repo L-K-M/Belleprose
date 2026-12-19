@@ -1,9 +1,9 @@
 import unittest
 from dataclasses import replace
 
-from proofmark import engine
-from proofmark.config import Settings
-from proofmark.types import Edit
+from belleprose import engine
+from belleprose.config import Settings
+from belleprose.types import Edit
 
 TEXT = "🕊 café. I has finished. All done!"
 SNAP = engine.Snapshot(TEXT, 42, 42 + len(TEXT), 62)
