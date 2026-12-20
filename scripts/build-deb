@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[[ $(uname -s) == Linux ]] || { echo 'Build the Debian package on Linux.' >&2; exit 1; }
+version=$(awk '/^Version:/ {print $2}' data/belleprose.spec)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+root=$work/root
+mkdir -p dist
+DESTDIR=$root bash scripts/install --package
+install -Dm644 LICENSE "$root/usr/share/doc/belleprose/copyright"
+install -Dm644 README.md "$root/usr/share/doc/belleprose/README.md"
+desktop-file-validate "$root/usr/share/applications/ch.adartes.Belleprose.desktop"
+for size in 16 24 32 48 64 96 128 192 256 512; do
+    test -s "$root/usr/share/icons/hicolor/${size}x${size}/apps/ch.adartes.Belleprose.png" || exit 1
+done
+# Desktop tests skip when the AT-SPI bindings cannot load on other platforms.
+python3 -c 'import belleprose.service, belleprose.preferences'
+python3 -m unittest discover -s tests
+installed_size=$(du -sk "$root" | cut -f1)
+mkdir -p "$root/DEBIAN"
+sed -e "s/@VERSION@/$version-1/" -e "s/@INSTALLED_SIZE@/$installed_size/" \
+    data/debian/control.in > "$root/DEBIAN/control"
+dpkg-deb --root-owner-group --build "$root" "dist/belleprose_${version}-1_all.deb"

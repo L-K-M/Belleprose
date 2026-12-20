@@ -1,0 +1,46 @@
+{
+  "app-id": "ch.adartes.Belleprose",
+  "runtime": "org.gnome.Platform",
+  "runtime-version": "50",
+  "sdk": "org.gnome.Sdk",
+  "command": "belleprose",
+  "finish-args": [
+    "--socket=wayland",
+    "--socket=fallback-x11",
+    "--share=ipc",
+    "--share=network",
+    "--device=dri",
+    "--talk-name=org.gnome.Shell",
+    "--talk-name=org.freedesktop.secrets",
+    "--talk-name=org.a11y.Bus",
+    "--filesystem=xdg-run/at-spi:ro"
+  ],
+  "modules": [
+    {
+      "name": "pyenchant",
+      "buildsystem": "simple",
+      "build-commands": [
+        "python3 -m pip install --no-index --no-deps --no-compile --target=/app/share/belleprose pyenchant-*.whl"
+      ],
+      "sources": [
+        {
+          "type": "file",
+          "url": "https://files.pythonhosted.org/packages/38/b0/35926bad6885fb7bc24aa7e1b45e6d86540c6c57ee4abc4fed1ef58d4ec0/pyenchant-3.3.0-py3-none-any.whl",
+          "sha256": "3da00b1d01314d85aac733bb997415d7a3e875666dc81735ddcf320aa36b7a70"
+        }
+      ]
+    },
+    {
+      "name": "belleprose",
+      "buildsystem": "simple",
+      "build-commands": [
+        "bash scripts/install --flatpak",
+        "desktop-file-validate /app/share/applications/ch.adartes.Belleprose.desktop",
+        "PYTHONPATH=/app/share/belleprose python3 -c 'import enchant, belleprose.service, belleprose.preferences; assert enchant.dict_exists(\"en_US\")'"
+      ],
+      "sources": [
+        { "type": "dir", "path": "source" }
+      ]
+    }
+  ]
+}

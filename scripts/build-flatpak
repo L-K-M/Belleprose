@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+app=ch.adartes.Belleprose
+version=$(awk '/^Version:/ {print $2}' data/belleprose.spec)
+arch=${FLATPAK_ARCH:-$(flatpak --default-arch)}
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p dist "$work/source" "$work/extension/schemas"
+# Stage only release inputs so builders never snapshot .git, dist or their own output.
+cp "data/$app.json" "$work/"
+cp -r LICENSE belleprose data scripts "$work/source/"
+flatpak-builder --user --arch="$arch" --disable-rofiles-fuse --default-branch=stable \
+    --state-dir="$work/state" --repo="$work/repo" \
+    "$work/build" "$work/$app.json"
+bundle="belleprose-$version-$arch.flatpak"
+flatpak build-bundle --arch="$arch" --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+    "$work/repo" "$work/$bundle" "$app" stable
+
+# GNOME Shell reads its extensions from the host, outside the application runtime.
+archive="belleprose-$version.shell-extension.zip"
+cp extension/{metadata.json,extension.js,stylesheet.css} "$work/extension/"
+cp extension/schemas/*.xml "$work/extension/schemas/"
+glib-compile-schemas --strict "$work/extension/schemas"
+(cd "$work/extension" && zip -qX "$work/$archive" metadata.json extension.js stylesheet.css schemas/*)
+cp "$work/$bundle" "$work/$archive" dist/

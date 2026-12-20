@@ -1,0 +1,27 @@
+Package: belleprose
+Version: @VERSION@
+Section: utils
+Priority: optional
+Architecture: all
+Maintainer: Belleprose developers <L-K-M@users.noreply.github.com>
+Installed-Size: @INSTALLED_SIZE@
+Homepage: https://github.com/L-K-M/Belleprose
+Depends: python3 (>= 3.11),
+ python3-gi,
+ python3-enchant,
+ gir1.2-glib-2.0,
+ gir1.2-gtk-4.0,
+ gir1.2-adw-1,
+ gir1.2-atspi-2.0,
+ gir1.2-pango-1.0,
+ libadwaita-1-0 (>= 1.5),
+ libsecret-tools,
+ at-spi2-core,
+ gnome-shell (>= 49),
+ gnome-shell (<< 52),
+ hunspell-en-us
+Recommends: gnome-keyring
+Suggests: hunspell-en-gb, hunspell-de-de, hunspell-de-ch, hunspell-fr, hunspell-es, hunspell-it
+Description: review spelling, grammar and rewrites in GNOME text fields
+ Belleprose checks prose locally, with an optional language model for
+ contextual review and rewriting. Enable checking from the settings window.

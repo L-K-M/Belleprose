@@ -1,9 +1,14 @@
 #!/usr/bin/python3 -I
+import os
 from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "share/belleprose"))
 if sys.argv[1:] == ["--service"]:
+    if os.environ.get("FLATPAK_ID") == "ch.adartes.Belleprose":
+        # An assistive client needs the desktop bus advertised by org.a11y.Bus.
+        # Flatpak's default proxy only exposes the app's own accessible objects.
+        os.environ.pop("AT_SPI_BUS_ADDRESS", None)
     from belleprose.service import main
 elif len(sys.argv) == 1:
     from belleprose.preferences import main

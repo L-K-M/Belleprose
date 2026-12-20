@@ -1,5 +1,5 @@
 Name: belleprose
-Version: 0.1.4
+Version: 0.1.5
 Release: 1%{?dist}
 Summary: Review spelling, grammar and rewrites in GNOME text fields
 License: Unlicense
@@ -61,11 +61,15 @@ python3 -m unittest discover -s tests
 %{_datadir}/belleprose/
 %{_datadir}/gnome-shell/extensions/belleprose@adartes.ch/
 %{_datadir}/applications/ch.adartes.Belleprose.desktop
+%{_datadir}/metainfo/ch.adartes.Belleprose.metainfo.xml
 %{_datadir}/icons/hicolor/*/apps/ch.adartes.Belleprose.png
 %{_datadir}/dbus-1/services/ch.adartes.Belleprose.Service.service
 %{_userunitdir}/belleprose.service
 
 %changelog
+* Sun Dec 20 2026 Belleprose developers - 0.1.5-1
+- Add Debian and Flatpak builds alongside the Fedora RPM.
+
 * Sun Dec 20 2026 Belleprose developers - 0.1.4-1
 - Check spelling with several dictionaries and browse provider models.
 

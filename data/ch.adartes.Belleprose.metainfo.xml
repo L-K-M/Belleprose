@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>ch.adartes.Belleprose</id>
+  <name>Belleprose</name>
+  <summary>Check spelling and English grammar in GNOME text fields</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Unlicense</project_license>
+  <developer id="io.github.l-k-m">
+    <name>Belleprose developers</name>
+  </developer>
+  <description>
+    <p>Belleprose underlines possible mistakes in supported text fields. Review each suggestion and apply it in place with a click or keyboard shortcut.</p>
+    <p>Check several spelling dictionaries at once and exclude private apps. Spelling and English grammar work offline. You can also choose a local or external language model for proofreading and rewriting.</p>
+    <p>Requires GNOME Shell 49–51 and the Belleprose Shell extension. For Flatpak, install the matching extension ZIP separately on your desktop.</p>
+  </description>
+  <launchable type="desktop-id">ch.adartes.Belleprose.desktop</launchable>
+  <url type="homepage">https://github.com/L-K-M/Belleprose</url>
+  <url type="bugtracker">https://github.com/L-K-M/Belleprose/issues</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.5" date="2026-12-20"/>
+  </releases>
+</component>

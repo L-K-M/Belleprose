@@ -1,6 +1,7 @@
 """Native settings window. All changes take effect together on Save."""
 
 from dataclasses import replace
+from pathlib import Path
 from threading import Thread
 from time import sleep
 
@@ -15,6 +16,7 @@ from .config import LANGUAGES, LOCAL, PROVIDERS, STYLES
 from .keys import keyring
 from .model_picker import ModelPicker
 
+FLATPAK = Path("/.flatpak-info").is_file()
 PACKAGES = {
     "en_US": "hunspell-en-US",
     "en_GB": "hunspell-en-GB",
@@ -24,6 +26,14 @@ PACKAGES = {
     "es_ES": "hunspell-es",
     "it_IT": "hunspell-it",
 }
+if Path("/etc/debian_version").is_file():
+    PACKAGES.update(en_US="hunspell-en-us", en_GB="hunspell-en-gb", de_DE="hunspell-de-de", de_CH="hunspell-de-ch")
+
+
+def missing_dictionary(code):
+    if FLATPAK:
+        return f"Add {code[:2]} to your Flatpak languages and update the GNOME runtime."
+    return f"Install {PACKAGES[code]} to use this dictionary."
 
 
 def combo(title, mapping, value):
@@ -80,6 +90,8 @@ def extension_status(enable=False):
 
         info = call("GetExtensionInfo")
         if not info:
+            if FLATPAK:
+                return "Install the Belleprose extension on your GNOME desktop, then sign out and back in."
             if enable:
                 # Newly installed extensions are discovered at the next Shell startup.
                 shell = Gio.Settings.new("org.gnome.shell")
@@ -231,7 +243,7 @@ class Preferences(Adw.ApplicationWindow):
             else:
                 row = Adw.ActionRow(title=name)
             if code not in available:
-                row.set_subtitle(f"Install {PACKAGES[code]} to use this dictionary.")
+                row.set_subtitle(missing_dictionary(code))
             self.spelling.add_row(row)
         self.update_summary()
 
@@ -494,7 +506,7 @@ class Preferences(Adw.ApplicationWindow):
                     if not enchant.dict_exists(code):
                         self.spelling.set_expanded(True)
                         self.languages[code].grab_focus()
-                        raise ValueError(f"Install {PACKAGES[code]} or turn off {LANGUAGES[code]}.")
+                        raise ValueError(missing_dictionary(code))
         except ValueError as exc:
             self.warn(str(exc))
             return
