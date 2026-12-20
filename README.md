@@ -8,15 +8,14 @@ Belleprose checks spelling and English grammar in editable GNOME text fields. Cl
 
 ## Install on Fedora Workstation
 
-Use the local RPM in `dist/` on a GNOME desktop. This build targets GNOME Shell 49–51. Development and interactive testing used Fedora 44 with GNOME Shell 50 on Wayland.
+Download the Fedora 44 RPM and `SHA256SUMS` from the [latest release](https://github.com/L-K-M/Belleprose/releases/latest). Run these commands in the download directory. Belleprose targets GNOME Shell 49–51. Development and interactive testing used Fedora 44 with GNOME Shell 50 on Wayland.
 
 ```sh
-cd dist
-sha256sum -c SHA256SUMS
-sudo dnf install ./belleprose-0.1.2-1.fc44.noarch.rpm
+sha256sum --check --ignore-missing SHA256SUMS
+sudo dnf install ./belleprose-0.1.3-1.fc44.noarch.rpm
 ```
 
-This is an unsigned local build. The checksums help detect damage in transit. Install only a copy from a trusted source. The package adds no software repository. Install subsequent builds manually with DNF and sign out and back in to reload extension code.
+Check that the RPM is listed as `OK` before installing. The RPM is unsigned. The checksums help detect damage in transit. Install only a copy from a trusted source. The package adds no software repository. Install subsequent builds manually with DNF and sign out and back in to reload extension code.
 
 1. Open **Belleprose** from Activities. Checking starts off.
 2. Choose **Check as I type**, review **Excluded apps**, then click **Save**. Belleprose requests activation of the bundled Shell extension. If GNOME has yet to discover the files, sign out and back in. Check `gnome-extensions info belleprose@adartes.ch` if necessary.
@@ -76,7 +75,8 @@ On Fedora with GNOME installed, install the build and runtime dependencies, then
 
 ```sh
 sudo dnf install rpm-build systemd-rpm-macros glib2-devel desktop-file-utils \
-  python3-gobject python3-enchant hunspell-en-US at-spi2-core libadwaita libsecret
+  python3-gobject gobject-introspection python3-enchant hunspell-en-US \
+  at-spi2-core libadwaita libsecret
 python3 -m unittest discover -s tests
 scripts/build-rpm
 ```
@@ -84,6 +84,10 @@ scripts/build-rpm
 The build runs the unit tests and validates the desktop entry. It writes the noarch RPM, source archive and checksums to `dist/`. For an unpackaged per-user installation, run `scripts/install --user` instead of installing the RPM. The launcher lives in `~/.local/bin`. To update a user installation, rerun that script and sign out and back in. Avoid mixing installation methods.
 
 The Python service is D-Bus activated through `belleprose.service`. GNOME Shell handles the keyboard shortcuts and draws overlays. Only the current Shell bus owner may issue commands, and suggestions are sent directly to that owner. Network and dictionary work run outside the Shell process. You can inspect the service with `systemctl --user status belleprose.service`.
+
+### Releases
+
+Update the version and changelog in `data/belleprose.spec` and the RPM filename above. Publish a GitHub release from that commit with a matching tag such as `v0.1.3`. GitHub Actions builds the package on Fedora 44, tests installation and attaches the RPM, source archive and `SHA256SUMS` to the release.
 
 ### Verification
 

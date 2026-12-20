@@ -1,0 +1,45 @@
+name: Fedora release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  fedora:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check release tag against RPM version
+        run: |
+          version=$(awk '/^Version:/ {print $2}' data/belleprose.spec)
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Expected tag v$version for this spec"
+            exit 1
+          fi
+
+      - name: Build, test and install on Fedora 44
+        run: |
+          docker run --rm -i -v "$GITHUB_WORKSPACE:/src" -w /src fedora:44 bash -euo pipefail <<'BUILD'
+          dnf -y --setopt=install_weak_deps=False install rpm-build systemd-rpm-macros \
+            glib2-devel desktop-file-utils python3-gobject python3-enchant hunspell-en-US \
+            gobject-introspection at-spi2-core libadwaita libsecret tar gzip
+          scripts/build-rpm
+          cd dist
+          sha256sum --check SHA256SUMS
+          dnf -y --setopt=install_weak_deps=False install ./belleprose-*.fc44.noarch.rpm
+          rpm -V belleprose
+          BUILD
+
+      - name: Attach verified packages to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            dist/belleprose-*.fc44.noarch.rpm dist/belleprose-*.tar.gz dist/SHA256SUMS

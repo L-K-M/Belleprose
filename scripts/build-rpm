@@ -8,7 +8,8 @@ mkdir -p dist "$work/SOURCES"
 archive=belleprose-$version.tar.gz
 tar --exclude='__pycache__' --exclude='*.compiled' --exclude='.DS_Store' \
     --transform "s|^|belleprose-$version/|" -czf "$work/SOURCES/$archive" \
-    README.md artwork docs data belleprose extension scripts tests
+    LICENSE README.md artwork docs data belleprose extension scripts tests
 rpmbuild --define "_topdir $work" -bb data/belleprose.spec
-cp "$work"/RPMS/noarch/*.rpm "$work/SOURCES/$archive" dist/
-(cd dist && sha256sum ./*.rpm ./*.tar.gz > SHA256SUMS)
+packages=("$work"/RPMS/noarch/*.rpm)
+cp "${packages[@]}" "$work/SOURCES/$archive" dist/
+(cd dist && sha256sum "${packages[@]##*/}" "$archive" > SHA256SUMS)

@@ -1,8 +1,9 @@
 Name: belleprose
-Version: 0.1.2
+Version: 0.1.3
 Release: 1%{?dist}
 Summary: Review spelling, grammar and rewrites in GNOME text fields
-License: LicenseRef-Proprietary
+License: Unlicense
+URL: https://github.com/L-K-M/Belleprose
 Source0: %{name}-%{version}.tar.gz
 BuildArch: noarch
 Obsoletes: proofmark = 0.1.0-1.fc44
@@ -11,10 +12,12 @@ BuildRequires: desktop-file-utils
 BuildRequires: systemd-rpm-macros
 BuildRequires: python3
 BuildRequires: python3-gobject
+BuildRequires: gobject-introspection
 BuildRequires: at-spi2-core
 BuildRequires: libadwaita >= 1.5
 Requires: python3 >= 3.11
 Requires: python3-gobject
+Requires: gobject-introspection
 Requires: python3-enchant
 Requires: hunspell-en-US
 Requires: at-spi2-core
@@ -38,6 +41,8 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/ch.adartes.Belleprose
 for size in 16 24 32 48 64 96 128 192 256 512; do
     test -s "%{buildroot}%{_datadir}/icons/hicolor/${size}x${size}/apps/ch.adartes.Belleprose.png" || exit 1
 done
+# Desktop tests skip when the AT-SPI bindings cannot load on other platforms.
+python3 -c 'import belleprose.service, belleprose.preferences'
 python3 -m unittest discover -s tests
 
 %post
@@ -50,6 +55,7 @@ python3 -m unittest discover -s tests
 %systemd_user_postun_with_restart belleprose.service
 
 %files
+%license LICENSE
 %doc README.md docs
 %{_bindir}/belleprose
 %{_datadir}/belleprose/
@@ -60,6 +66,9 @@ python3 -m unittest discover -s tests
 %{_userunitdir}/belleprose.service
 
 %changelog
+* Sun Dec 20 2026 Belleprose developers - 0.1.3-1
+- Include the Unlicense in the first GitHub release.
+
 * Sat Dec 19 2026 Belleprose developers - 0.1.2-1
 - Install the Belle Époque quill icon in ten desktop sizes.
 
