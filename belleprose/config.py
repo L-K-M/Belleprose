@@ -32,7 +32,6 @@ LANGUAGES = {
     "fr_FR": "French",
     "es_ES": "Spanish",
     "it_IT": "Italian",
-    "off": "Off",
 }
 STYLES = {"clear": "Clearer", "brief": "Shorter", "formal": "More formal", "warm": "Friendlier"}
 
@@ -41,10 +40,18 @@ def identity(name):
     return name.casefold().strip().removesuffix(".desktop")
 
 
+def valid_model_id(value):
+    return isinstance(value, str) and 0 < len(value) <= 180 and value.isprintable() and value == value.strip()
+
+
+def ollama_cloud(value):
+    return bool(re.search(r"[:-]cloud(?:$|:)", value, re.I))
+
+
 @dataclass(frozen=True)
 class Settings:
     enabled: bool = False
-    language: str = "en_US"
+    languages: tuple[str, ...] = ("en_US",)
     grammar: bool = True
     excluded: tuple[str, ...] = ()
     provider: str = "off"
@@ -84,14 +91,30 @@ class Settings:
             raise ValueError("Enter a list of application names.")
         if self.legacy_key and not self.use_key:
             raise ValueError("Check the saved key for this provider.")
-        if self.language not in LANGUAGES or self.style not in STYLES or self.provider not in PROVIDERS:
-            raise ValueError("Choose a language, provider and rewrite style.")
+        if (
+            any(not isinstance(code, str) or code not in LANGUAGES for code in self.languages)
+            or len(set(self.languages)) != len(self.languages)
+        ):
+            raise ValueError("Check the selected spelling dictionaries.")
+        if self.style not in STYLES or self.provider not in PROVIDERS:
+            raise ValueError("Choose a provider and rewrite style.")
         if self.provider == "off":
             if self.automatic or self.use_key:
                 raise ValueError("Choose a provider first.")
             return self
-        if not self.model.strip() or not self.model.isprintable() or len(self.model) > 180:
+        self.validate_endpoint()
+        if not valid_model_id(self.model):
             raise ValueError("Enter the model ID from your provider.")
+        if self.provider == "ollama" and ollama_cloud(self.model):
+            raise ValueError("Choose a locally installed Ollama model.")
+        if self.remote and self.consent != self.destination:
+            raise ValueError("Allow sending text to this provider before continuing.")
+        return self
+
+    def validate_endpoint(self):
+        """Model discovery can validate a destination before a model is selected."""
+        if self.provider not in PROVIDERS or self.provider == "off":
+            raise ValueError("Choose a provider first.")
         if self.provider not in LOCAL | {"custom"} and self.url != PROVIDERS[self.provider][1]:
             raise ValueError("Use the selected provider’s API address.")
         try:
@@ -114,14 +137,9 @@ class Settings:
         if self.provider in LOCAL:
             if parsed.hostname not in {"127.0.0.1", "::1"}:
                 raise ValueError("For a local server, use 127.0.0.1 or [::1].")
-            if self.provider == "ollama" and re.search(r"[:-]cloud(?:$|:)", self.model, re.I):
-                raise ValueError("Choose a locally installed Ollama model.")
-        if self.remote:
-            if parsed.scheme != "https":
-                raise ValueError("Use HTTPS for external providers.")
-            if self.consent != self.destination:
-                raise ValueError("Allow sending text to this provider before continuing.")
-        return self
+        if self.remote and parsed.scheme != "https":
+            raise ValueError("Use HTTPS for external providers.")
+        return parsed
 
 
 def load(*, legacy=False):
@@ -132,6 +150,13 @@ def load(*, legacy=False):
         if not isinstance(data, dict) or not isinstance(data.get("excluded", []), list):
             raise ValueError
         data["excluded"] = tuple(data.get("excluded", []))
+        if "language" in data and "languages" not in data:
+            language = data.pop("language")
+            data["languages"] = [] if language == "off" else [language]
+        if "languages" in data:
+            if not isinstance(data["languages"], list):
+                raise ValueError
+            data["languages"] = tuple(data["languages"])
         if legacy:
             data["legacy_key"] = data.get("use_key", False)
         return Settings(**data).validate()

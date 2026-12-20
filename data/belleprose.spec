@@ -1,5 +1,5 @@
 Name: belleprose
-Version: 0.1.3
+Version: 0.1.4
 Release: 1%{?dist}
 Summary: Review spelling, grammar and rewrites in GNOME text fields
 License: Unlicense
@@ -66,6 +66,9 @@ python3 -m unittest discover -s tests
 %{_userunitdir}/belleprose.service
 
 %changelog
+* Sun Dec 20 2026 Belleprose developers - 0.1.4-1
+- Check spelling with several dictionaries and browse provider models.
+
 * Sun Dec 20 2026 Belleprose developers - 0.1.3-1
 - Include the Unlicense in the first GitHub release.
 

@@ -257,7 +257,7 @@ def _overlaps(edit: Edit, spans: list[tuple[int, int]]) -> bool:
     return any(edit.start < end and start < edit.end for start, end in spans)
 
 
-def check(text: str) -> list[Edit]:
+def check(text: str, known_elsewhere=None) -> list[Edit]:
     """Return sorted, non-overlapping grammar/typo edits for *text*."""
     protected = protected_spans(text)
     found: list[Edit] = []
@@ -267,6 +267,12 @@ def check(text: str) -> list[Edit]:
             start, end = m.span(group)
             if value is None or start == end:
                 continue
+            # German "im" and "an der", for example, can look like English
+            # contraction or article errors. Check the entire match, never
+            # just the replacement span of a multi-word grammar rule.
+            if known_elsewhere and (m[0].isalpha() or repl is _article):
+                if known_elsewhere(m[0].split()):
+                    continue
             found.append(Edit(start, end, value, reason, "grammar"))
     found = [e for e in found if not _overlaps(e, protected)]
     found.sort(key=lambda e: (e.start, e.end))

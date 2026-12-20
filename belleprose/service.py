@@ -28,15 +28,24 @@ EVENTS = (
 )
 
 
-@lru_cache(maxsize=1)
+@lru_cache(maxsize=len(config.LANGUAGES))
 def dictionary(language):
-    if language != "off":
-        import enchant
+    import enchant
 
+    return enchant.Dict(language)
+
+
+def dictionaries(languages):
+    import enchant
+
+    available = []
+    for language in languages:
         try:
-            return enchant.Dict(language)
+            available.append(dictionary(language))
         except enchant.errors.DictNotFoundError:
-            return None
+            # A language pack may have been uninstalled since Save.
+            continue
+    return tuple(available)
 
 
 def current_settings():
@@ -196,7 +205,7 @@ class Service:
             return
         if not snapshot.text.strip():
             return
-        self.submit("local", lambda: engine.local(snapshot, settings, dictionary(settings.language)))
+        self.submit("local", lambda: engine.local(snapshot, settings, dictionaries(settings.languages)))
         if self.changed and settings.automatic and not snapshot.selection:
             self.later("automatic", 1150, lambda: self.ask("automatic"))
         self.changed = False

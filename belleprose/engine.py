@@ -3,6 +3,7 @@
 import re
 import time
 from dataclasses import dataclass, replace
+from difflib import SequenceMatcher
 
 from . import rules
 from .model import LIMIT
@@ -60,11 +61,30 @@ def merge(primary, others):
     return sorted(result, key=lambda e: e.start)
 
 
-def local(snapshot, settings, dictionary):
+def suggestion(word, dictionaries):
+    if any(dictionary.check(word) for dictionary in dictionaries):
+        return None
+    # Preserve each dictionary's ranking, comparing only its first choice.
+    choices = [items[0] for dictionary in dictionaries if (items := dictionary.suggest(word))]
+    if len(choices) < 2:
+        return choices[0] if choices else None
+
+    def similarity(choice):
+        return SequenceMatcher(None, word.casefold(), choice.casefold()).ratio()
+
+    return max(choices, key=similarity)
+
+
+def local(snapshot, settings, dictionaries):
     text = snapshot.text
-    edits = rules.check(text) if settings.grammar else []
+    others = [d for d in dictionaries if not getattr(d, "tag", "en_US").startswith("en_")]
+
+    def known_elsewhere(words):
+        return any(all(dictionary.check(word) for word in words) for dictionary in others)
+
+    edits = rules.check(text, known_elsewhere if others else None) if settings.grammar else []
     spelling = []
-    if dictionary is not None:
+    if dictionaries:
         protected = rules.protected_spans(text)
         for m in WORD.finditer(text):
             word = m[0]
@@ -77,10 +97,9 @@ def local(snapshot, settings, dictionary):
                 continue
             if any(a < m.end() and m.start() < b for a, b in protected):
                 continue
-            if not dictionary.check(word):
-                choices = dictionary.suggest(word)
-                if choices:
-                    spelling.append(Edit(*m.span(), choices[0], "Check the spelling.", "spelling"))
+            choice = suggestion(word, dictionaries)
+            if choice:
+                spelling.append(Edit(*m.span(), choice, "Check the spelling.", "spelling"))
             if len(spelling) == 12:
                 break
     return [

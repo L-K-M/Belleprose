@@ -44,7 +44,7 @@ class EngineTests(unittest.TestCase):
     def test_sentence_unicode_and_offsets(self):
         self.assertEqual(SNAP.scope(), (50, "I has finished."))
         self.assertEqual(replace(SNAP, selection=(52, 55)).scope(), (52, "has"))
-        self.assertEqual(engine.local(SNAP, Settings(), None)[0].start, 50)
+        self.assertEqual(engine.local(SNAP, Settings(), ())[0].start, 50)
 
     def test_reject_partial_and_long_selections(self):
         for snap in [
@@ -136,7 +136,7 @@ class EngineTests(unittest.TestCase):
                 return ["hello"]
 
         s = "🦉 teh helo helo@example.org helo1"
-        edits = engine.local(engine.Snapshot(s, 0, len(s), 6), Settings(), Lexicon())
+        edits = engine.local(engine.Snapshot(s, 0, len(s), 6), Settings(), (Lexicon(),))
         self.assertEqual([(e.start, e.replacement) for e in edits], [(2, "the"), (6, "hello")])
 
 

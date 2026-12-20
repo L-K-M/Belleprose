@@ -19,6 +19,57 @@ except (ImportError, ValueError):
 
 @unittest.skipIf(A is None, "requires AT-SPI introspection")
 class DesktopTests(unittest.TestCase):
+    def test_missing_dictionary_does_not_disable_other_languages(self):
+        from belleprose import service
+
+        class Missing(Exception):
+            pass
+
+        enchant = Mock()
+        enchant.errors.DictNotFoundError = Missing
+        english, german = object(), object()
+        enchant.Dict.side_effect = [Missing(), english, german]
+        service.dictionary.cache_clear()
+        self.addCleanup(service.dictionary.cache_clear)
+        with patch.dict("sys.modules", enchant=enchant):
+            self.assertEqual(service.dictionaries(("de_DE", "en_US")), (english,))
+            self.assertEqual(service.dictionaries(("de_DE", "en_US")), (german, english))
+            self.assertEqual(service.dictionaries(("en_US", "de_DE")), (english, german))
+            self.assertEqual(service.dictionaries(()), ())
+            self.assertEqual(enchant.Dict.call_count, 3)
+
+    def test_late_catalog_cannot_replace_current_provider_models(self):
+        from belleprose.model_picker import ModelPicker
+
+        picker = SimpleNamespace(pending=threading.Event(), names=["current"])
+        ModelPicker.loaded(picker, threading.Event(), ["stale"], "")
+        self.assertEqual(picker.names, ["current"])
+
+    def test_saved_key_scoped_to_current_provider_and_endpoint(self):
+        from belleprose.preferences import Preferences
+
+        window = Mock()
+        window.key.get_text.return_value = ""
+        window.url.get_text.return_value = "https://example.org/v1/chat/completions"
+        window.forget.get_active.return_value = False
+        window.saved = Settings(
+            provider="custom", url=window.url.get_text(), use_key=True, legacy_key=True
+        )
+        with patch("belleprose.preferences.selected", return_value="custom") as selected:
+            prefs, key = Preferences.credentials(window)
+            self.assertTrue(prefs.use_key and prefs.legacy_key)
+            self.assertEqual(key, "")
+            selected.return_value = "llama"
+            self.assertFalse(Preferences.credentials(window)[0].use_key)
+            selected.return_value = "custom"
+            window.url.get_text.return_value = "https://example.org/v2/chat/completions"
+            self.assertFalse(Preferences.credentials(window)[0].use_key)
+            window.key.get_text.return_value = "new-key"
+            prefs, key = Preferences.credentials(window)
+            self.assertTrue(prefs.use_key)
+            self.assertFalse(prefs.legacy_key)
+            self.assertEqual(key, "new-key")
+
     def test_missing_excluded_launcher_has_no_display_info(self):
         from belleprose.preferences import desktop_info
 

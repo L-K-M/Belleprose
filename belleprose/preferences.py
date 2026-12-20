@@ -13,6 +13,17 @@ from gi.repository import Adw, Gio, GioUnix, GLib, Gtk
 from . import config, model
 from .config import LANGUAGES, LOCAL, PROVIDERS, STYLES
 from .keys import keyring
+from .model_picker import ModelPicker
+
+PACKAGES = {
+    "en_US": "hunspell-en-US",
+    "en_GB": "hunspell-en-GB",
+    "de_DE": "hunspell-de",
+    "de_CH": "hunspell-de",
+    "fr_FR": "hunspell-fr",
+    "es_ES": "hunspell-es",
+    "it_IT": "hunspell-it",
+}
 
 
 def combo(title, mapping, value):
@@ -137,11 +148,13 @@ class Preferences(Adw.ApplicationWindow):
             subtitle="Read nearby text in the focused field. Skip password fields and excluded apps.",
         )
         self.grammar = Adw.SwitchRow(title="English grammar", active=prefs.grammar)
-        self.language = combo("Spelling dictionary", LANGUAGES, prefs.language)
+        self.spelling = Adw.ExpanderRow(title="Spelling dictionaries")
+        self.languages = {}
+        self.setup_dictionaries(prefs.languages)
         self.guide = action(
             "Review suggestions", self.shortcuts, subtitle="Click an underline or press Super + Alt + P."
         )
-        group(self.page, "", self.enabled, self.language, self.grammar, self.guide)
+        group(self.page, "", self.enabled, self.spelling, self.grammar, self.guide)
 
         self.exceptions = set(prefs.excluded)
         self.exclusions = group(self.page, "Excluded apps")
@@ -153,6 +166,8 @@ class Preferences(Adw.ApplicationWindow):
         self.provider = combo("Provider", {k: v[0] for k, v in PROVIDERS.items()}, prefs.provider)
         self.url = Adw.EntryRow(title="API endpoint", text=prefs.url)
         self.model = Adw.EntryRow(title="Model ID", text=prefs.model)
+        self.picker = ModelPicker(self.model, self.credentials)
+        self.model.add_suffix(self.picker)
         self.key = Adw.PasswordEntryRow(title="API key")
         self.forget = Adw.SwitchRow(
             title="Remove saved key",
@@ -175,9 +190,9 @@ class Preferences(Adw.ApplicationWindow):
             "Language model",
             self.provider,
             self.url,
-            self.model,
             self.key,
             self.forget,
+            self.model,
             self.style,
             self.automatic,
             self.consent,
@@ -188,18 +203,48 @@ class Preferences(Adw.ApplicationWindow):
             row.connect("changed", self.destination_changed)
         self.automatic.connect("notify::active", self.destination_changed)
         self.url.connect("changed", lambda *_: self.key.set_text(""))
+        self.url.connect("changed", self.picker.invalidate)
+        self.key.connect("changed", self.picker.invalidate)
         self.forget.connect("notify::active", self.forget_changed)
         self.refresh_provider()
         self.consent.set_active(bool(prefs.consent and prefs.consent == prefs.destination))
         for rows, signal in (
             ((self.url, self.model, self.key), "changed"),
-            ((self.language, self.style, self.provider), "notify::selected"),
+            ((self.style, self.provider), "notify::selected"),
             ((self.enabled, self.grammar, self.automatic, self.consent, self.forget), "notify::active"),
         ):
             for row in rows:
                 row.connect(signal, self.modified)
         self.connect("close-request", self.close_request)
         self.save_button.set_sensitive(importing or bool(error))
+
+    def setup_dictionaries(self, selected_codes):
+        import enchant
+
+        available = {code for code in LANGUAGES if enchant.dict_exists(code)}
+        for code in sorted(LANGUAGES, key=lambda c: c not in available):
+            name = LANGUAGES[code]
+            if code in available or code in selected_codes:
+                row = Adw.SwitchRow(title=name, active=code in selected_codes)
+                self.languages[code] = row
+                row.connect("notify::active", self.dictionary_changed)
+            else:
+                row = Adw.ActionRow(title=name)
+            if code not in available:
+                row.set_subtitle(f"Install {PACKAGES[code]} to use this dictionary.")
+            self.spelling.add_row(row)
+        self.update_summary()
+
+    def active_languages(self):
+        return tuple(code for code, row in self.languages.items() if row.get_active())
+
+    def update_summary(self):
+        names = [LANGUAGES[code] for code in self.active_languages()]
+        self.spelling.set_subtitle(", ".join(names) or "Off")
+
+    def dictionary_changed(self, *_):
+        self.update_summary()
+        self.modified()
 
     def modified(self, *_):
         self.dirty = True
@@ -339,6 +384,7 @@ class Preferences(Adw.ApplicationWindow):
 
     def provider_changed(self, *_):
         provider = selected(self.provider, PROVIDERS)
+        self.picker.invalidate()
         self.key.set_text("")
         self.forget.set_active(False)
         self.automatic.set_active(False)
@@ -351,6 +397,8 @@ class Preferences(Adw.ApplicationWindow):
         self.refresh_provider()
 
     def forget_changed(self, *_):
+        self.picker.invalidate()
+        self.model.set_sensitive(not self.forget.get_active())
         self.key.set_sensitive(not self.forget.get_active())
         self.test.set_sensitive(not self.forget.get_active())
         self.key.set_text("")
@@ -394,9 +442,10 @@ class Preferences(Adw.ApplicationWindow):
             else "Check the current sentence after a typing pause."
         )
 
-    def values(self):
+    def credentials(self):
         provider = selected(self.provider, PROVIDERS)
         url = self.url.get_text().strip()
+        key = self.key.get_text().strip()
         saved = self.saved
         keep = (
             saved.provider == provider
@@ -404,18 +453,24 @@ class Preferences(Adw.ApplicationWindow):
             and saved.use_key
             and not self.forget.get_active()
         )
-        prefs = config.Settings(
-            enabled=self.enabled.get_active(),
-            grammar=self.grammar.get_active(),
-            language=selected(self.language, LANGUAGES),
-            excluded=tuple(sorted(self.exceptions)),
-            style=selected(self.style, STYLES),
+        return config.Settings(
             provider=provider,
             url=url,
+            use_key=keep or bool(key),
+            legacy_key=keep and saved.legacy_key,
+        ), key
+
+    def values(self):
+        connection, _ = self.credentials()
+        prefs = replace(
+            connection,
+            enabled=self.enabled.get_active(),
+            grammar=self.grammar.get_active(),
+            languages=self.active_languages(),
+            excluded=tuple(sorted(self.exceptions)),
+            style=selected(self.style, STYLES),
             model=self.model.get_text().strip(),
             automatic=self.automatic.get_active(),
-            use_key=keep or bool(self.key.get_text().strip()),
-            legacy_key=keep and saved.legacy_key,
         )
         if self.forget.get_active():
             return replace(
@@ -423,7 +478,7 @@ class Preferences(Adw.ApplicationWindow):
             ).validate()
         if self.consent.get_active():
             prefs = replace(prefs, consent=prefs.destination)
-        if provider not in LOCAL | {"off", "custom"} and not prefs.use_key:
+        if prefs.provider not in LOCAL | {"off", "custom"} and not prefs.use_key:
             raise ValueError("Enter the API key for this provider.")
         return prefs.validate()
 
@@ -432,13 +487,14 @@ class Preferences(Adw.ApplicationWindow):
             return
         try:
             prefs = self.values()
-            if save and prefs.language != "off":
+            if save and prefs.languages:
                 import enchant
 
-                if not enchant.dict_exists(prefs.language):
-                    raise ValueError(
-                        "Install the Hunspell dictionary for this language or switch spelling off."
-                    )
+                for code in prefs.languages:
+                    if not enchant.dict_exists(code):
+                        self.spelling.set_expanded(True)
+                        self.languages[code].grab_focus()
+                        raise ValueError(f"Install {PACKAGES[code]} or turn off {LANGUAGES[code]}.")
         except ValueError as exc:
             self.warn(str(exc))
             return
