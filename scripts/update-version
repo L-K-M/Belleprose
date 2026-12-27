@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+"""Synchronise package metadata during an lkm-release version bump."""
+
+import datetime
+import re
+import sys
+from pathlib import Path
+
+version = sys.argv[1]
+spec = Path("data/belleprose.spec")
+xml = Path("data/ch.lkmc.Belleprose.metainfo.xml")
+text = spec.read_text()
+old = re.search(r"^Version: (\S+)$", text, re.M)[1]
+if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+    raise SystemExit("Use a three-part version such as 1.0.0.")
+if version == old:
+    sys.exit(0)
+if tuple(map(int, version.split("."))) <= tuple(map(int, old.split("."))):
+    raise SystemExit("Choose a higher version for the update channel.")
+today = datetime.datetime.now(datetime.timezone.utc).date()
+release = f'    <release version="{version}" date="{today}"/>'
+metadata = xml.read_text().replace("<releases>", f"<releases>\n{release}", 1)
+if release not in metadata:
+    raise SystemExit("Missing AppStream releases element.")
+text = text.replace(f"Version: {old}\n", f"Version: {version}\n", 1)
+spec.write_text(text)
+xml.write_text(metadata)

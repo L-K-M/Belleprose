@@ -1,5 +1,5 @@
 Name: belleprose
-Version: 0.1.5
+Version: 0.1.6
 Release: 1%{?dist}
 Summary: Review spelling, grammar and rewrites in GNOME text fields
 License: Unlicense
@@ -29,6 +29,8 @@ Requires: gnome-shell < 52
 Belleprose checks prose locally, with an optional language model for
 contextual review and rewriting. Enable checking from the settings window.
 
+This package enables signed updates from the project on GitHub.
+
 %prep
 %autosetup
 %build
@@ -36,10 +38,13 @@ contextual review and rewriting. Enable checking from the settings window.
 %install
 DESTDIR=%{buildroot} bash scripts/install --package
 
+install -Dm644 data/updates/signing-key.asc %{buildroot}/etc/pki/rpm-gpg/RPM-GPG-KEY-belleprose
+install -Dm644 data/updates/belleprose.repo %{buildroot}/etc/yum.repos.d/belleprose.repo
+
 %check
-desktop-file-validate %{buildroot}%{_datadir}/applications/ch.adartes.Belleprose.desktop
+desktop-file-validate %{buildroot}%{_datadir}/applications/ch.lkmc.Belleprose.desktop
 for size in 16 24 32 48 64 96 128 192 256 512; do
-    test -s "%{buildroot}%{_datadir}/icons/hicolor/${size}x${size}/apps/ch.adartes.Belleprose.png" || exit 1
+    test -s "%{buildroot}%{_datadir}/icons/hicolor/${size}x${size}/apps/ch.lkmc.Belleprose.png" || exit 1
 done
 # Desktop tests skip when the AT-SPI bindings cannot load on other platforms.
 python3 -c 'import belleprose.service, belleprose.preferences'
@@ -55,18 +60,23 @@ python3 -m unittest discover -s tests
 %systemd_user_postun_with_restart belleprose.service
 
 %files
+/etc/pki/rpm-gpg/RPM-GPG-KEY-belleprose
+%config(noreplace) /etc/yum.repos.d/belleprose.repo
 %license LICENSE
 %doc README.md docs
 %{_bindir}/belleprose
 %{_datadir}/belleprose/
-%{_datadir}/gnome-shell/extensions/belleprose@adartes.ch/
-%{_datadir}/applications/ch.adartes.Belleprose.desktop
-%{_datadir}/metainfo/ch.adartes.Belleprose.metainfo.xml
-%{_datadir}/icons/hicolor/*/apps/ch.adartes.Belleprose.png
-%{_datadir}/dbus-1/services/ch.adartes.Belleprose.Service.service
+%{_datadir}/gnome-shell/extensions/belleprose@lkmc.ch/
+%{_datadir}/applications/ch.lkmc.Belleprose.desktop
+%{_datadir}/metainfo/ch.lkmc.Belleprose.metainfo.xml
+%{_datadir}/icons/hicolor/*/apps/ch.lkmc.Belleprose.png
+%{_datadir}/dbus-1/services/ch.lkmc.Belleprose.Service.service
 %{_userunitdir}/belleprose.service
 
 %changelog
+* Sun Dec 27 2026 Belleprose developers - 0.1.6-1
+- Configure signed GitHub updates and move GNOME identifiers to ch.lkmc.
+
 * Sun Dec 20 2026 Belleprose developers - 0.1.5-1
 - Add Debian and Flatpak builds alongside the Fedora RPM.
 

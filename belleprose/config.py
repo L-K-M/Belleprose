@@ -10,8 +10,9 @@ from urllib.parse import urlsplit
 
 PATH = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "belleprose/settings.json"
 LEGACY_PATH = PATH.parent.parent / "proofmark/settings.json"
-APP_ID = "ch.adartes.Belleprose"
-UUID = "belleprose@adartes.ch"
+APP_ID = "ch.lkmc.Belleprose"
+PREVIOUS_APP_ID = "ch.adartes.Belleprose"
+UUID = "belleprose@lkmc.ch"
 # Provider display name, complete API URL, protocol
 PROVIDERS = {
     "off": ("Off", "", ""),
@@ -77,6 +78,7 @@ class Settings:
     def allows(self, *names):
         excluded = {identity(item) for item in self.excluded} | {
             identity(APP_ID),
+            identity(PREVIOUS_APP_ID),
             "belleprose",
             "proofmark",
             "ch.adartes.proofmark",

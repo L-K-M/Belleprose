@@ -1,9 +1,15 @@
 name: Linux packages
 
 on:
+  push:
+    tags: ['v*']
   release:
     types: [published]
   workflow_dispatch:
+
+concurrency:
+  group: linux-publication
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -16,15 +22,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Check release version
         run: |
+          git merge-base --is-ancestor HEAD origin/main
           version=$(awk '/^Version:/ {print $2}' data/belleprose.spec)
-          if [[ "$GITHUB_EVENT_NAME" == release && "$GITHUB_REF_NAME" != "v$version" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch && "$GITHUB_REF_NAME" != "v$version" ]]; then
             echo "::error::Expected tag v$version for this spec"
             exit 1
           fi
-          grep -Fq "<release version=\"$version\"" data/ch.adartes.Belleprose.metainfo.xml
+          grep -Fqx "__version__ = \"$version\"" belleprose/__init__.py
+          grep -Fq "<release version=\"$version\"" data/ch.lkmc.Belleprose.metainfo.xml
 
       - name: Build, test and install on Fedora 44
         run: |
@@ -46,7 +55,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends libglib2.0-bin desktop-file-utils appstream \
             python3-gi gir1.2-adw-1 gir1.2-atspi-2.0
-          appstreamcli validate --no-net data/ch.adartes.Belleprose.metainfo.xml
+          appstreamcli validate --no-net data/ch.lkmc.Belleprose.metainfo.xml
           scripts/build-deb
           # Ubuntu's container image normally discards documentation.
           apt-get -o Dpkg::Options::=--path-include=/usr/share/doc/belleprose/README.md \
@@ -88,7 +97,7 @@ jobs:
           scripts/build-flatpak
           unzip -t dist/*.shell-extension.zip
           flatpak --user install -y --noninteractive --bundle dist/*.flatpak
-          flatpak --user run --command=python3 ch.adartes.Belleprose -Ic \
+          flatpak --user run --command=python3 ch.lkmc.Belleprose -Ic \
             'import sys; sys.path.insert(0, "/app/share/belleprose"); import enchant, belleprose.service, belleprose.preferences; assert enchant.dict_exists("en_US")'
           BUILD
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -99,27 +108,102 @@ jobs:
             dist/*.flatpak
             dist/*.shell-extension.zip
 
-  publish:
-    if: github.event_name == 'release'
+  sign:
+    if: github.repository == 'L-K-M/Belleprose' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
     needs: [native, flatpak]
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: packages-*
+      - name: Assemble and check the channel
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends apt-utils dpkg-dev createrepo-c rpm flatpak ostree gnupg rsync
+          mkdir dist
+          cp packages-native/* packages-ubuntu-*/belleprose-*.flatpak packages-ubuntu-24.04/*.zip dist/
+          git init -b linux "$RUNNER_TEMP/channel"
+          cd "$RUNNER_TEMP/channel"
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git ls-remote --heads origin refs/heads/linux > "$RUNNER_TEMP/ref"
+          if [[ -s $RUNNER_TEMP/ref ]]; then
+            git fetch origin linux
+            git checkout -B linux FETCH_HEAD
+          fi
+      - name: Sign and verify both architectures and the package indexes
+        env:
+          SIGNING_SUBKEY: ${{ secrets.LINUX_SIGNING_SUBKEY }}
+        run: |
+          export GNUPGHOME
+          GNUPGHOME=$(mktemp -d)
+          trap 'gpgconf --kill all; rm -rf "$GNUPGHOME"' EXIT
+          printf '%s\n' "$SIGNING_SUBKEY" | gpg --batch --import
+          unset SIGNING_SUBKEY
+          scripts/sign-repository "$RUNNER_TEMP/channel"
+      - name: Prepare the verified files for publication
+        if: github.event_name != 'workflow_dispatch'
+        run: |
+          cd "$RUNNER_TEMP/channel"
+          git add -A
+          git -c user.name=github-actions\[bot\] -c user.email=41898282+github-actions\[bot\]@users.noreply.github.com \
+            commit -m "Publish $GITHUB_REF_NAME"
+          range=(linux)
+          if [[ -s $RUNNER_TEMP/ref ]]; then range+=(^origin/linux); fi
+          git bundle create "$GITHUB_WORKSPACE/feed.bundle" "${range[@]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name != 'workflow_dispatch'
+        with:
+          name: signed-release
+          if-no-files-found: error
+          path: |
+            dist/
+            feed.bundle
+
+  publish:
+    if: github.event_name != 'workflow_dispatch'
+    needs: sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: packages-*
-      - name: Attach the complete release and checksums
+          name: signed-release
+      - name: Verify uploaded files, advance the feed and publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir dist
-          cp packages-native/* packages-ubuntu-*/belleprose-*.flatpak packages-ubuntu-24.04/*.zip dist/
-          cd dist
-          version=${GITHUB_REF_NAME#v}
-          assets=("belleprose-$version-1.fc44.noarch.rpm" "belleprose_${version}-1_all.deb"
-                  "belleprose-$version-x86_64.flatpak" "belleprose-$version-aarch64.flatpak"
-                  "belleprose-$version.shell-extension.zip" "belleprose-$version.tar.gz")
-          sha256sum "${assets[@]}" > SHA256SUMS
-          sha256sum --check SHA256SUMS
-          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" "${assets[@]}" SHA256SUMS
+          set -euo pipefail
+          tag=$GITHUB_REF_NAME
+          repo=$GITHUB_REPOSITORY
+          gh auth setup-git
+          git init -b linux channel
+          git -C channel remote add origin "$GITHUB_SERVER_URL/$repo.git"
+          git -C channel ls-remote --heads origin refs/heads/linux > previous
+          if [[ -s previous ]]; then
+            git -C channel fetch origin linux
+          fi
+          git -C channel fetch "$GITHUB_WORKSPACE/feed.bundle" linux
+          git -C channel checkout -B linux FETCH_HEAD
+          test "v$(cat channel/version)" = "$tag"
+          if [[ $GITHUB_EVENT_NAME == push ]]; then
+            if ! gh release view "$tag" -R "$repo" --json isDraft --jq .isDraft > state; then
+              gh release create "$tag" -R "$repo" --verify-tag --draft --title "Belleprose ${tag#v}" \
+                --notes "Install one native package for signed updates, or install the Flatpak reference and matching GNOME Shell extension ZIP. See the [installation guide](https://github.com/$repo/blob/$tag/README.md) for permissions, update sources and verification."
+            else
+              grep -qx true state
+            fi
+          fi
+          gh release upload "$tag" -R "$repo" dist/* --clobber
+          gh release download "$tag" -R "$repo" --dir verify
+          diff -qr dist verify
+          (cd verify && sha256sum -c --strict SHA256SUMS)
+          git -C channel push origin HEAD:refs/heads/linux
+          if [[ $GITHUB_EVENT_NAME == push ]]; then
+            gh release edit "$tag" -R "$repo" --draft=false --latest
+          fi

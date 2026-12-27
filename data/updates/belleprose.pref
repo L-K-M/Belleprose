@@ -1,0 +1,7 @@
+Package: belleprose
+Pin: release o=Belleprose
+Pin-Priority: 500
+
+Package: *
+Pin: release o=Belleprose
+Pin-Priority: -1

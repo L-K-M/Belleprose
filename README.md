@@ -2,55 +2,60 @@
 
 # Belleprose
 
+> [!IMPORTANT]
+> This codebase was written with substantial help from large language models.
+
+**Version** v<!-- version -->0.1.6<!-- /version --> · [Releases](https://github.com/L-K-M/Belleprose/releases)
+
 Belleprose checks spelling and English grammar in editable GNOME text fields. Click an underline to review the original, the proposed change and a brief explanation. You decide which changes to apply.
 
 ![A Belleprose suggestion in GNOME Text Editor on Fedora 44](docs/review.png)
 
 ## Install on GNOME
 
-Belleprose needs **GNOME Shell 49–51**. Check with `gnome-shell --version`. Choose one installation method. Each uses the same launcher, extension ID and D-Bus service name.
-
-Download the files for your system and `SHA256SUMS` from the [release page](https://github.com/L-K-M/Belleprose/releases). The examples below use 0.1.5. Match the filenames to your release. In the download directory run `sha256sum --check --ignore-missing SHA256SUMS` and confirm an `OK` line for each downloaded file. The packages are unsigned. Checksums detect damage in transit. Use a trusted download source.
+Belleprose requires **GNOME Shell 49–51**. Run `gnome-shell --version` to check. Choose one format from the [latest release](https://github.com/L-K-M/Belleprose/releases/latest). The native installers include the GNOME Shell extension and enable this app’s signed GitHub update source. Install only from a trusted release. [Verify the downloads](docs/publishing.md#check-the-first-download) against primary fingerprint `3E6FDA62DDB463A8B706F275B05D7CD8D0835092`.
 
 ### Fedora 44
 
-The RPM includes the GNOME extension and background service.
+Download the RPM and run this command in a folder containing only the chosen version.
 
 ```sh
-sudo dnf install ./belleprose-0.1.5-1.fc44.noarch.rpm
+sudo dnf install ./belleprose-*.fc44.noarch.rpm
 ```
 
 ### Ubuntu 26.04 and compatible Debian systems
 
-The DEB includes the GNOME extension and background service. APT resolves dependencies, including the required GNOME Shell version. Older releases such as Debian 13 with its default GNOME desktop need a newer Shell before they can run Belleprose.
+Download the DEB. APT checks the GNOME version and installs dependencies.
 
 ```sh
-sudo apt install ./belleprose_0.1.5-1_all.deb
+sudo apt install ./belleprose_*_all.deb
 ```
 
-### Flatpak with the GNOME Shell extension
+### Flatpak and the GNOME Shell extension
 
-Download **both** the Flatpak matching `flatpak --default-arch` (x86_64 or aarch64) and the matching Shell extension ZIP. The app and background service run in Flatpak. The extension draws suggestions in the host desktop and runs with GNOME Shell's privileges. Review both components before installing.
+Download `belleprose.flatpakref` and the matching Shell extension ZIP. The reference adds the signed remote and chooses x86_64 or aarch64 automatically. It may offer the GNOME 50 runtime from Flathub. The ZIP runs inside the host GNOME Shell with its privileges.
 
 The Flatpak requests network access for model providers, access to GNOME Shell and the Secret Service over D-Bus, and access to the desktop accessibility bus through the user runtime directory. The accessibility permission allows reading and editing text in other applications. Belleprose applies its own exclusions and field checks. These permissions are broader than those of a typical sandboxed editor.
 
 ```sh
-flatpak install --user --bundle "./belleprose-0.1.5-$(flatpak --default-arch).flatpak"
-gnome-extensions install ./belleprose-0.1.5.shell-extension.zip
+flatpak install --user --from ./belleprose.flatpakref
+gnome-extensions install ./belleprose-*.shell-extension.zip
 ```
 
-Flatpak may offer to install the GNOME 50 runtime from Flathub. Sign out and back in so GNOME and D-Bus can discover the new files. Run `gnome-extensions enable belleprose@adartes.ch`. The app uses a separate settings file at `~/.var/app/ch.adartes.Belleprose/config/belleprose/settings.json`. The sandbox can limit which apps appear in **Excluded apps**. You can still enter an exact desktop ID.
+Sign out and back in, then run `gnome-extensions enable belleprose@lkmc.ch`. Flatpak keeps app data under `~/.var/app/ch.lkmc.Belleprose/`. The architecture-specific .flatpak files are also available for manual installation. Use the reference above to receive signed updates.
 
 ### Updates
 
-These downloads do not register an application repository. To update, install the newer file with the same command. For Flatpak also run `gnome-extensions install --force ./belleprose-VERSION.shell-extension.zip` with the new ZIP. Sign out and back in to load new extension code.
+After the first install use GNOME Software, `sudo dnf upgrade`, `sudo apt update && sudo apt upgrade` or `flatpak update --user`. Background installation depends on your system settings. Old standalone RPM and DEB installations need one manual upgrade to enable the repository. Native updates keep your settings and keys. Sign out and back in after extension changes and enable the new extension ID if needed.
 
-DNF can upgrade a manually installed RPM when an enabled repository provides a newer compatible build under the same package name. A GitHub release by itself does not make packages available to DNF, APT or Flatpak updates. The Flatpak runtime updates separately through its own remote.
+Flatpak updates the app separately from the host extension. For a new extension run `gnome-extensions install --force ./belleprose-*.shell-extension.zip` with the new release ZIP, then sign out and back in.
+
+If you used an early Flatpak build, disable and remove `belleprose@adartes.ch` and uninstall `ch.adartes.Belleprose` without deleting its data. Install the new reference and ZIP, then review the new settings before enabling checking. The old sandbox and its settings stay separate. The sandbox may limit the app list in **Excluded apps**. You can enter an exact desktop ID.
 
 ### Start checking
 
 1. Open **Belleprose** from Activities. Checking starts off.
-2. Choose **Check as I type**, review **Excluded apps**, then click **Save**. Belleprose requests activation of the Shell extension. If GNOME has yet to discover the files, sign out and back in. Check `gnome-extensions info belleprose@adartes.ch` if necessary.
+2. Choose **Check as I type**, review **Excluded apps**, then click **Save**. Belleprose requests activation of the Shell extension. If GNOME has yet to discover the files, sign out and back in. Check `gnome-extensions info belleprose@lkmc.ch` if necessary.
 3. In GNOME Text Editor, type “I has finished the report.” Pause briefly, then click the underline or press **Super + Alt + P**. Choose **Apply** or **Ignore**. A small count near the window edge replaces the underline when an app omits character positions.
 
 ### Spelling in multiple languages
@@ -156,7 +161,7 @@ For native installations, the Python service is D-Bus activated through `bellepr
 
 ### Releases
 
-Update the version and changelog in `data/belleprose.spec`, the release entry in `data/ch.adartes.Belleprose.metainfo.xml` and the filenames above. Run **Linux packages** manually in GitHub Actions to test builds without publishing. Publishing a release with a matching tag such as `v0.1.5` builds and tests the RPM, DEB and both Flatpaks. Once all jobs succeed, the workflow attaches those files, the extension ZIP, the source archive and one `SHA256SUMS` covering all six downloads.
+See [Publishing Belleprose](docs/publishing.md) for the tag workflow, signed update channels and verification steps.
 
 ### Verification
 
@@ -164,4 +169,8 @@ The Fedora 44 headless Wayland session exercised GNOME Text Editor, a GTK 4 entr
 
 ### Remove
 
-Turn off checking and save, then run `gnome-extensions disable belleprose@adartes.ch`. For the RPM use `sudo dnf remove belleprose`. For the DEB use `sudo apt remove belleprose`. For Flatpak, run `gnome-extensions uninstall belleprose@adartes.ch` and `flatpak uninstall --user ch.adartes.Belleprose`. For a per-user native installation run `scripts/uninstall-user`. Personal settings and remaining keyring entries are preserved.
+Turn off checking and save, then run `gnome-extensions disable belleprose@lkmc.ch`. For the RPM use `sudo dnf remove belleprose`. For the DEB use `sudo apt purge belleprose`. For Flatpak, run `gnome-extensions uninstall belleprose@lkmc.ch` and `flatpak uninstall --user ch.lkmc.Belleprose`. For a per-user native installation run `scripts/uninstall-user`. Personal settings and remaining keyring entries are preserved.
+
+## License
+
+Belleprose is released under the [Unlicense](LICENSE). Dependencies and language data retain their own licenses.

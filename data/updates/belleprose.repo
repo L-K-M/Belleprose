@@ -1,0 +1,9 @@
+[belleprose]
+name=Belleprose stable
+baseurl=https://raw.githubusercontent.com/L-K-M/Belleprose/linux/rpm/
+enabled=1
+includepkgs=belleprose
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-belleprose
+skip_if_unavailable=True

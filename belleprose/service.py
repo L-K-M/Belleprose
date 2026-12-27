@@ -12,7 +12,7 @@ from .access import A, Field
 from .keys import keyring
 
 BUS = config.APP_ID + ".Service"
-PATH = "/ch/adartes/Belleprose"
+PATH = "/ch/lkmc/Belleprose"
 XML = f"""<node><interface name="{BUS}">
 <method name="Window"><arg type="s" direction="in"/><arg type="i" direction="in"/>
 <arg type="s" direction="in"/></method>

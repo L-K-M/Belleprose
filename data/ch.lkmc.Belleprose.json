@@ -1,5 +1,5 @@
 {
-  "app-id": "ch.adartes.Belleprose",
+  "app-id": "ch.lkmc.Belleprose",
   "runtime": "org.gnome.Platform",
   "runtime-version": "50",
   "sdk": "org.gnome.Sdk",
@@ -35,7 +35,7 @@
       "buildsystem": "simple",
       "build-commands": [
         "bash scripts/install --flatpak",
-        "desktop-file-validate /app/share/applications/ch.adartes.Belleprose.desktop",
+        "desktop-file-validate /app/share/applications/ch.lkmc.Belleprose.desktop",
         "PYTHONPATH=/app/share/belleprose python3 -c 'import enchant, belleprose.service, belleprose.preferences; assert enchant.dict_exists(\"en_US\")'"
       ],
       "sources": [

@@ -10,15 +10,19 @@ mkdir -p dist
 DESTDIR=$root bash scripts/install --package
 install -Dm644 LICENSE "$root/usr/share/doc/belleprose/copyright"
 install -Dm644 README.md "$root/usr/share/doc/belleprose/README.md"
-desktop-file-validate "$root/usr/share/applications/ch.adartes.Belleprose.desktop"
+desktop-file-validate "$root/usr/share/applications/ch.lkmc.Belleprose.desktop"
 for size in 16 24 32 48 64 96 128 192 256 512; do
-    test -s "$root/usr/share/icons/hicolor/${size}x${size}/apps/ch.adartes.Belleprose.png" || exit 1
+    test -s "$root/usr/share/icons/hicolor/${size}x${size}/apps/ch.lkmc.Belleprose.png" || exit 1
 done
 # Desktop tests skip when the AT-SPI bindings cannot load on other platforms.
 python3 -c 'import belleprose.service, belleprose.preferences'
 python3 -m unittest discover -s tests
+install -Dm644 data/updates/signing-key.asc "$root/usr/share/keyrings/belleprose.asc"
+install -Dm644 data/updates/belleprose.sources "$root/etc/apt/sources.list.d/belleprose.sources"
+install -Dm644 data/updates/belleprose.pref "$root/etc/apt/preferences.d/belleprose.pref"
 installed_size=$(du -sk "$root" | cut -f1)
 mkdir -p "$root/DEBIAN"
 sed -e "s/@VERSION@/$version-1/" -e "s/@INSTALLED_SIZE@/$installed_size/" \
     data/debian/control.in > "$root/DEBIAN/control"
+printf '%s\n' /etc/apt/sources.list.d/belleprose.sources /etc/apt/preferences.d/belleprose.pref > "$root/DEBIAN/conffiles"
 dpkg-deb --root-owner-group --build "$root" "dist/belleprose_${version}-1_all.deb"

@@ -36,6 +36,7 @@ class ConfigTests(unittest.TestCase):
         self.assertFalse(s.allows("ORG.GNOME.TextEditor"))
         self.assertFalse(s.allows("different", "Editor"))
         self.assertFalse(s.allows(config.APP_ID))
+        self.assertFalse(s.allows("ch.adartes.Belleprose.desktop"))
         self.assertFalse(s.allows("ch.adartes.Proofmark.desktop"))
         self.assertTrue(s.allows("noneditor"))
 

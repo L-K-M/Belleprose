@@ -73,7 +73,7 @@ class DesktopTests(unittest.TestCase):
     def test_missing_excluded_launcher_has_no_display_info(self):
         from belleprose.preferences import desktop_info
 
-        self.assertIsNone(desktop_info("ch.adartes.Belleprose.Missing.desktop"))
+        self.assertIsNone(desktop_info("ch.lkmc.Belleprose.Missing.desktop"))
 
     def field(self, role=None, attributes=None, app="notes", pid=134):
         node = Mock()

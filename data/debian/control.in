@@ -25,3 +25,4 @@ Suggests: hunspell-en-gb, hunspell-de-de, hunspell-de-ch, hunspell-fr, hunspell-
 Description: review spelling, grammar and rewrites in GNOME text fields
  Belleprose checks prose locally, with an optional language model for
  contextual review and rewriting. Enable checking from the settings window.
+ This package enables signed updates from the project on GitHub.

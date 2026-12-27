@@ -1,33 +1,74 @@
 #!/usr/bin/env bash
 set -eu
 case "$*" in
-    "") name=belleprose; title=Belleprose ;;
-    --proofmark) name=proofmark; title=Proofmark ;;
+    "")
+        name=belleprose
+        title=Belleprose
+        apps=(ch.lkmc.Belleprose ch.adartes.Belleprose)
+        uuids=(belleprose@lkmc.ch belleprose@adartes.ch)
+        ;;
+    --proofmark)
+        name=proofmark
+        title=Proofmark
+        apps=(ch.adartes.Proofmark)
+        uuids=(proofmark@adartes.ch)
+        ;;
     *) echo 'Usage: scripts/uninstall-user [--proofmark]' >&2; exit 2 ;;
 esac
 cd "$HOME/.local"
-app=ch.adartes.$title
 pkg=share/$name/$name
-ext=share/gnome-shell/extensions/$name@adartes.ch
-[[ -f $pkg/service.py && -f share/applications/$app.desktop ]] || {
+found=
+for app in "${apps[@]}"; do
+    if [[ -f share/applications/$app.desktop ]]; then found=1; fi
+done
+[[ -f $pkg/service.py && -n $found ]] || {
     echo "No $title user installation found." >&2; exit 1
 }
-gnome-extensions disable "$name@adartes.ch" || true
+for uuid in "${uuids[@]}"; do
+    gnome-extensions disable "$uuid" || true
+done
 systemctl --user stop "$name.service" || true
 icons=share/icons/hicolor
-if [[ $name == proofmark ]]; then
-    artwork=("$icons/scalable/apps/$app.svg")
-else
-    artwork=("$icons"/{16x16,24x24,32x32,48x48,64x64,96x96,128x128,192x192,256x256,512x512}/apps/"$app.png")
-fi
-for path in "bin/$name" "share/applications/$app.desktop" "share/metainfo/$app.metainfo.xml" \
-    "${artwork[@]}" "share/dbus-1/services/$app.Service.service" \
-    "share/systemd/user/$name.service" "$ext"/{metadata.json,extension.js,stylesheet.css} \
-    "$ext/schemas/org.gnome.shell.extensions.$name.gschema.xml" "$ext/schemas/gschemas.compiled" \
-    "$pkg"/{__init__,access,config,engine,keys,model,model_picker,preferences,rules,service,types}.py; do
+paths=("bin/$name" "share/systemd/user/$name.service")
+for app in "${apps[@]}"; do
+    paths+=(
+        "share/applications/$app.desktop"
+        "share/metainfo/$app.metainfo.xml"
+        "share/dbus-1/services/$app.Service.service"
+    )
+    if [[ $name == proofmark ]]; then
+        paths+=("$icons/scalable/apps/$app.svg")
+    else
+        for size in 16 24 32 48 64 96 128 192 256 512; do
+            paths+=("$icons/${size}x${size}/apps/$app.png")
+        done
+        if [[ $app == ch.adartes.Belleprose ]]; then
+            paths+=("$icons/scalable/apps/$app.svg")
+        fi
+    fi
+done
+for uuid in "${uuids[@]}"; do
+    ext=share/gnome-shell/extensions/$uuid
+    paths+=(
+        "$ext/metadata.json"
+        "$ext/extension.js"
+        "$ext/stylesheet.css"
+        "$ext/schemas/org.gnome.shell.extensions.$name.gschema.xml"
+        "$ext/schemas/gschemas.compiled"
+    )
+done
+for module in __init__ access config engine keys model model_picker preferences rules service types; do
+    paths+=("$pkg/$module.py")
+done
+for path in "${paths[@]}"; do
     if [[ -f $path ]]; then unlink "$path"; fi
 done
-rmdir --ignore-fail-on-non-empty "$ext/schemas" "$ext" "$pkg" "share/$name" || true
+for uuid in "${uuids[@]}"; do
+    ext=share/gnome-shell/extensions/$uuid
+    if [[ -d $ext/schemas ]]; then rmdir --ignore-fail-on-non-empty "$ext/schemas" || true; fi
+    if [[ -d $ext ]]; then rmdir --ignore-fail-on-non-empty "$ext" || true; fi
+done
+rmdir --ignore-fail-on-non-empty "$pkg" "share/$name" || true
 gtk-update-icon-cache -qtf "$icons" || true
 systemctl --user daemon-reload || true
 echo "Removed $title. Your settings and keyring entries were kept."

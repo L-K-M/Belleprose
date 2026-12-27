@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# Sign a complete release in dist/ and stage one GitHub branch update.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${GNUPGHOME:?Use a dedicated signing directory}"
+channel=$(realpath "${1:?Pass the directory for the linux branch}")
+[[ -d $channel/.git && $(git -C "$channel" branch --show-current) == linux &&
+    -z $(git -C "$channel" status --porcelain --ignored) ]] || {
+    echo 'Use a clean, disposable checkout of the linux branch.' >&2
+    exit 1
+}
+app=belleprose
+title=Belleprose
+id=ch.lkmc.$title
+url="https://raw.githubusercontent.com/L-K-M/$title/linux"
+version=$(awk '/^Version:/ {print $2}' "data/$app.spec")
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+key=$(gpg --batch --show-keys --with-colons data/updates/signing-key.asc | awk -F: '$1=="fpr" && !n++ {print $10}')
+[[ $key =~ ^[A-F0-9]{40}$ ]]
+if [[ -e $channel/version ]]; then
+    cmp data/updates/signing-key.asc "$channel/signing-key.asc"
+    dpkg --compare-versions "$version" gt "$(cat "$channel/version")" || {
+        echo 'The signed channel already contains this or a newer version.' >&2
+        exit 1
+    }
+fi
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+gpg --batch --dearmor < data/updates/signing-key.asc > "$work/public.gpg"
+sign() { gpg --batch --yes --local-user "$key" --digest-algo SHA256 "$@"; }
+verify() { gpgv --keyring "$work/public.gpg" "$@"; }
+rpm="$app-$version-1.fc44.noarch.rpm"
+deb="${app}_$version-1_all.deb"
+mkdir -p "$work/repo"/{apt/pool,rpm,flatpak}
+cp data/updates/signing-key.asc dist/
+cd dist
+[[ $(dpkg-deb --field "$deb" Package) == "$app" && $(dpkg-deb --field "$deb" Version) == "$version-1" ]]
+[[ $(rpm -qp --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}.rpm' "$rpm") == "$rpm" ]]
+dpkg-deb -x "$deb" "$work/deb"
+cmp signing-key.asc "$work/deb/usr/share/keyrings/$app.asc"
+grep -Fx "URIs: $url/apt/" "$work/deb/etc/apt/sources.list.d/$app.sources"
+cp "$deb" "$work/repo/apt/pool/"
+(
+    cd "$work/repo/apt"
+    dpkg-scanpackages pool /dev/null > Packages
+    gzip -9n < Packages > Packages.gz
+    apt-ftparchive -o "APT::FTPArchive::Release::Origin=$title" \
+        -o "APT::FTPArchive::Release::Label=$title" \
+        -o APT::FTPArchive::Release::Acquire-By-Hash=yes release . > "$work/Release"
+    mv "$work/Release" Release
+    for hash in SHA256 SHA512; do
+        mkdir -p "by-hash/$hash"
+        for file in Packages Packages.gz; do
+            digest=$("${hash,,}sum" "$file" | cut -d' ' -f1)
+            cp "$file" "by-hash/$hash/$digest"
+        done
+    done
+    sign --clearsign -o InRelease Release
+    sign --armor --detach-sign Release
+    verify InRelease
+)
+rpmsign --addsign --define "_gpg_name $key" --define "_gpg_path $GNUPGHOME" \
+    --define '__gpg /usr/bin/gpg' --define '_gpg_digest_algo sha256' "$rpm"
+mkdir "$work/rpmdb"
+rpmkeys --dbpath "$work/rpmdb" --import signing-key.asc
+rpmkeys --dbpath "$work/rpmdb" --checksig --verbose "$rpm" | tee "$work/check"
+grep -Ei 'signature.*: OK' "$work/check"
+cp "$rpm" "$work/repo/rpm/"
+(
+    cd "$work/repo/rpm"
+    createrepo_c --no-database .
+    sign --armor --detach-sign repodata/repomd.xml
+    verify repodata/repomd.xml.asc repodata/repomd.xml
+)
+repo="$work/repo/flatpak"
+ostree init --repo="$repo" --mode=archive-z2
+for arch in x86_64 aarch64; do
+    flatpak build-import-bundle --no-update-summary --gpg-sign="$key" "$repo" "$app-$version-$arch.flatpak"
+    LC_ALL=C ostree --repo="$repo" show --gpg-homedir="$GNUPGHOME" \
+        "app/$id/$arch/stable" | grep -F 'Good signature'
+done
+flatpak build-update-repo --gpg-sign="$key" "$repo"
+test -s "$repo/summary.sig"
+cat > "$app.flatpakref" <<REF
+[Flatpak Ref]
+Name=$id
+Title=$title
+Branch=stable
+Url=$url/flatpak/
+SuggestRemoteName=$app
+RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo
+IsRuntime=false
+GPGKey=$(base64 -w0 "$work/public.gpg")
+REF
+assets=("$rpm" "$deb" "$app-$version.tar.gz" "$app-$version.shell-extension.zip"
+        "$app-$version-x86_64.flatpak" "$app-$version-aarch64.flatpak" "$app.flatpakref" signing-key.asc)
+sha256sum "${assets[@]}" > SHA256SUMS
+sign --armor --detach-sign SHA256SUMS
+verify SHA256SUMS.asc SHA256SUMS
+sha256sum -c --strict SHA256SUMS
+# Reuse only immutable payloads from the previous generation for cached clients.
+for dir in apt/pool apt/by-hash flatpak/objects flatpak/summaries; do
+    if [[ -d $channel/$dir ]]; then
+        mkdir -p "$work/repo/$dir"
+        cp -an "$channel/$dir/." "$work/repo/$dir/"
+    fi
+done
+if [[ -d $channel/rpm ]]; then
+    cp -n "$channel"/rpm/*.rpm "$work/repo/rpm/"
+    cp -n "$channel"/rpm/repodata/*-* "$work/repo/rpm/repodata/"
+fi
+cp signing-key.asc "$app.flatpakref" "$work/repo/"
+echo "$version" > "$work/repo/version"
+rsync -a --delete --exclude='/.git' "$work/repo/" "$channel/"

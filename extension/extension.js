@@ -8,8 +8,8 @@ import St from 'gi://St';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-const BUS = 'ch.adartes.Belleprose.Service';
-const PATH = '/ch/adartes/Belleprose';
+const BUS = 'ch.lkmc.Belleprose.Service';
+const PATH = '/ch/lkmc/Belleprose';
 const actions = ['review', 'apply', 'ignore', 'check', 'rewrite', 'pause'];
 
 function label(text, style) {
@@ -261,7 +261,7 @@ export default class Belleprose extends Extension {
                 row.add_child(button('Next', () => this._action('review')));
         } else if (!message.endsWith('…')) {
             row.add_child(button('Settings', () => {
-                Gio.DesktopAppInfo.new('ch.adartes.Belleprose.desktop')?.launch([], null);
+                Gio.DesktopAppInfo.new('ch.lkmc.Belleprose.desktop')?.launch([], null);
                 this._close();
             }));
         }

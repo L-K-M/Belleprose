@@ -1,8 +1,8 @@
 {
-  "uuid": "belleprose@adartes.ch",
+  "uuid": "belleprose@lkmc.ch",
   "name": "Belleprose",
   "description": "Review spelling, grammar and rewrites in the focused text field.",
   "shell-version": ["49", "50", "51"],
   "settings-schema": "org.gnome.shell.extensions.belleprose",
-  "version": 1
+  "version": 2
 }
