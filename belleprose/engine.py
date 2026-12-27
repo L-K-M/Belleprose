@@ -2,6 +2,7 @@
 
 import re
 import time
+import unicodedata
 from dataclasses import dataclass, replace
 from difflib import SequenceMatcher
 
@@ -82,11 +83,21 @@ def local(snapshot, settings, dictionaries):
     def known_elsewhere(words):
         return any(all(dictionary.check(word) for word in words) for dictionary in others)
 
+    def touches_mark(start, end):
+        # Regex word boundaries split decomposed letters. Skip both fragments
+        # without normalizing the snapshot or moving its character offsets.
+        return (
+            (start > 0 and unicodedata.category(text[start - 1]).startswith("M"))
+            or (end < len(text) and unicodedata.category(text[end]).startswith("M"))
+        )
+
     edits = rules.check(text, known_elsewhere if others else None) if settings.grammar else []
     spelling = []
     if dictionaries:
         protected = rules.protected_spans(text)
         for m in WORD.finditer(text):
+            if touches_mark(*m.span()):
+                continue
             word = m[0]
             if (
                 len(word) < 2
@@ -105,7 +116,8 @@ def local(snapshot, settings, dictionaries):
     return [
         shift(e, snapshot.offset)
         for e in merge(edits, spelling)
-        if (e.start > 0 or snapshot.offset == 0)
+        if not touches_mark(e.start, e.end)
+        and (e.start > 0 or snapshot.offset == 0)
         and (e.end < len(text) or snapshot.offset + len(text) == snapshot.total)
     ]
 
