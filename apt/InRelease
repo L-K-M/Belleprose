@@ -1,0 +1,33 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA256
+
+Acquire-By-Hash: yes
+Date: Sun, 27 Dec 2026 19:10:27 +0000
+Label: Belleprose
+Origin: Belleprose
+MD5Sum:
+ c123110cea30a10d989f695ca0f01924             1111 Packages
+ 2f5f109b03a3052b6751faade1f7fc26              669 Packages.gz
+SHA1:
+ 765a314f2434dfb48f516b7d18f27a44c025e4f6             1111 Packages
+ b99a3f684a690eb4a68b8f935783d0058dd04275              669 Packages.gz
+SHA256:
+ 036d5a727a181a1628d0192b3a087628c99d4f0e9218729aa2ea4650936e8834             1111 Packages
+ 93aa71e6ce0800e5570014b7623001070fbda8b6fcca418fd7b3610fed568c01              669 Packages.gz
+SHA512:
+ 7a5cd96aa8f57b5d45cec9da7d2286db93246223005c5a6d8aa9e0babb8a2c268f3111b14ecdd4ff4d0f8db894751785691da7f7ca44388f0570d2be249a5578             1111 Packages
+ 588d6bfd89d11f9e855f4667b0b87870afa3e80f9cf609a2c0f2e47909fa522a709d01f73150f5659a200c8ca63290c1b94eecf44d90dd1cb7810b34f05ad9b7              669 Packages.gz
+-----BEGIN PGP SIGNATURE-----
+
+iQGzBAEBCAAdFiEExuazUhNLrpPolo8Hy7pFpo0BP/UFAmsxYqMACgkQy7pFpo0B
+P/VlxQwAg/pbF7rv5vGD2TIuhVJynjJf5g/ikkzH7PJwiyUF//Dq47ehhKLjafhJ
+YY9aYDpe+uHKiiwAQXNy8GMIctGtf9fC8Vi5ZMj6hAGcfZoXVF/Gb6BOaeNFWJwD
+lW5nwZKqcQOkGw5MEwhC3IgbTYIUvD90a/ZqXnbdd0Qq4OcwYzvGNQPrHoyhT8QL
+CybBaiGkQVleKkh3nSyoOEoE4Vj+zLd0U+7r79o5zMOtFzd3cn+6wiV9kjtFcuT3
+0OaJvbWXCYnr4Kck4UIgwElhSZXB4ZkIDEBlh56O84XzZOmRrZYIQ+Ju8bxI8nej
+mnE7oOXirYH+frmYdbXu3xF3co/PZijIj3Z/78Y2FTUYC8oq8TS63EXw6GDKBfF4
+cwqOQEHOjYauL4SgMq0061b5pNNkXoTBks/KqFLg9VAi2x4/ZI9O/Tmwk8O/mPZP
+i+gM8vTm44TFgkqjJqiQBRWpkXewQtjEtNrdXUiFs2kFQZZrR4oGFaXhEpdayJji
+RjlLCMcY
+=Rwnf
+-----END PGP SIGNATURE-----
