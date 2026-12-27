@@ -76,7 +76,7 @@ repo="$work/repo/flatpak"
 ostree init --repo="$repo" --mode=archive-z2
 for arch in x86_64 aarch64; do
     flatpak build-import-bundle --no-update-summary --gpg-sign="$key" "$repo" "$app-$version-$arch.flatpak"
-    LC_ALL=C ostree --repo="$repo" show --gpg-homedir="$GNUPGHOME" \
+    LC_ALL=C ostree --repo="$repo" show --gpg-homedir="$work" \
         "app/$id/$arch/stable" | grep -F 'Good signature'
 done
 flatpak build-update-repo --gpg-sign="$key" "$repo"
