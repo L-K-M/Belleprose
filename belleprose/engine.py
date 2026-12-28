@@ -61,18 +61,26 @@ def merge(primary, others):
     return sorted(result, key=lambda e: e.start)
 
 
+def match_capitalization(word, choice):
+    if word.isupper():
+        return choice.upper()
+    if word[:1].isupper():
+        return choice[:1].upper() + choice[1:]
+    return choice
+
+
 def suggestion(word, dictionaries):
     if any(dictionary.check(word) for dictionary in dictionaries):
         return None
     # Preserve each dictionary's ranking, comparing only its first choice.
     choices = [items[0] for dictionary in dictionaries if (items := dictionary.suggest(word))]
-    if len(choices) < 2:
-        return choices[0] if choices else None
-
+    if not choices:
+        return None
     def similarity(choice):
         return SequenceMatcher(None, word.casefold(), choice.casefold()).ratio()
 
-    return max(choices, key=similarity)
+    choice = choices[0] if len(choices) == 1 else max(choices, key=similarity)
+    return match_capitalization(word, choice)
 
 
 def local(snapshot, settings, dictionaries):

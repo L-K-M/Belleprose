@@ -86,6 +86,17 @@ class DictionaryEngineTests(unittest.TestCase):
         edits = spelling("hous", Settings(grammar=False), (english, german))
         self.assertEqual([e.replacement for e in edits], ["Haus"])
 
+    def test_titlecase_suggestions_remain_capitalized(self):
+        dictionary = FakeDictionary(suggestions={"Recieve": ["receive"], "Hous": ["haus"]})
+        self.assertEqual(
+            [e.replacement for e in spelling("Recieve", Settings(grammar=False), (dictionary,))],
+            ["Receive"],
+        )
+        self.assertEqual(
+            [e.replacement for e in spelling("Hous", Settings(grammar=False), (dictionary,))],
+            ["Haus"],
+        )
+
     def test_empty_dictionary_tuple_disables_spelling(self):
         self.assertEqual(spelling("zzz qqq", Settings(grammar=False), ()), [])
 
