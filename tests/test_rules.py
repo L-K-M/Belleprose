@@ -35,6 +35,8 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(corrected("We we went home"), "We went home")
         self.assertEqual(corrected("word  word"), "word")
         self.assertEqual(corrected("word\n\nword"), "word")
+        self.assertEqual(corrected("word\n\nword cat"), "word\n\ncat")
+        self.assertEqual(corrected("word word\n\nnext"), "word\n\nnext")
         self.assertEqual(corrected("I I am here"), "I am here")
 
     def test_valid_doubled_words_untouched(self):

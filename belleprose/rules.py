@@ -153,7 +153,10 @@ def _repeat(m: re.Match) -> str | None:
     word = m[1]
     if word.isdigit() or word.lower() in _DOUBLED_OK:
         return None
-    return word
+    separator = m[3] or ""
+    if separator and ("\n" in m[2] or "\r" in m[2]):
+        separator = m[2]
+    return word + separator
 
 
 def _article(m: re.Match) -> str | None:
@@ -212,7 +215,7 @@ _RULES = (
         "Use 'is' with a singular third-person subject.",
     ),
     # Repeated words, including across arbitrary whitespace.
-    _r(r"\b(\w+)(\s+)\1\b", _repeat, "Remove the repeated word."),
+    _r(r"\b(\w+)(\s+)\1\b(\s+)?", _repeat, "Remove the repeated word."),
     # Articles.
     _r(
         r"\b(a|an)([ \t]+)([A-Za-z][A-Za-z'-]*)",
