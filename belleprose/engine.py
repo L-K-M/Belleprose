@@ -102,11 +102,13 @@ def local(snapshot, settings, dictionaries):
                 spelling.append(Edit(*m.span(), choice, "Check the spelling.", "spelling"))
             if len(spelling) == 12:
                 break
+    ignored = {word.casefold() for word in settings.custom_words}
     return [
         shift(e, snapshot.offset)
         for e in merge(edits, spelling)
         if (e.start > 0 or snapshot.offset == 0)
         and (e.end < len(text) or snapshot.offset + len(text) == snapshot.total)
+        and (not ignored or text[e.start : e.end].strip().casefold() not in ignored)
     ]
 
 
