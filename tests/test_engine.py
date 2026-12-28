@@ -127,6 +127,33 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(field.value, "." * 42 + TEXT.replace("I has", "I have"))
         self.assertEqual(field.deletions, [(50, 55)])
 
+    def test_remaining_edits_move_past_the_applied_one(self):
+        text = "I has teh pen."
+        edits = [
+            Edit(0, 5, "I have", "Agreement.", "model"),
+            Edit(6, 9, "the", "Spelling.", "grammar"),
+            Edit(10, 13, "pin", "Wrong word.", "model"),
+            Edit(4, 12, "has teh pe", "Overlap.", "model"),
+        ]
+        def original(edit):
+            return text[edit.start : edit.end]
+
+        # Applying "I has" adds one character, so the later edits move one to the right. The overlap is gone.
+        kept = engine.remaining(edits, 0, original)
+        moved = [(e.start, e.end, e.replacement) for e, _ in kept]
+        self.assertEqual(moved, [(7, 10, "the"), (11, 14, "pin")])
+        self.assertEqual([word for _, word in kept], ["teh", "pen"])
+        # Applying the last edit leaves the earlier ones where they are.
+        self.assertEqual([e.start for e, _ in engine.remaining(edits, 2, original)], [0, 6])
+        self.assertEqual(engine.remaining(edits, 3, original), [])
+
+    def test_ignored_positions_move_past_the_applied_edit(self):
+        applied = Edit(0, 5, "I have", "Agreement.", "model")
+        ignored = [(0, "I"), (5, "teh"), (10, "pen")]
+        self.assertEqual(engine.shifted(ignored, applied), [(6, "teh"), (11, "pen")])
+        shorter = Edit(10, 14, "pin", "Wrong word.", "model")
+        self.assertEqual(engine.shifted([(0, "I"), (16, "x")], shorter), [(0, "I"), (15, "x")])
+
     def test_merge_dictionary(self):
         class Lexicon:
             def check(self, word):
