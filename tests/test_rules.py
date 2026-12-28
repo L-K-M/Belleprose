@@ -61,6 +61,15 @@ class RuleTests(unittest.TestCase):
     def test_numbers_around_period_untouched(self):
         self.assertEqual(check("the value is 3 . 14 today"), [])
 
+    def test_dot_files_and_compound_names_untouched(self):
+        for text in (
+            "The architecture-specific .flatpak files are available.",
+            "Edit your .bashrc and remove the .gitignore entry.",
+            "Install python3-gobject gobject-introspection first.",
+        ):
+            self.assertEqual(check(text), [], text)
+        self.assertEqual(corrected("Wait . See what happens."), "Wait. See what happens.")
+
     def test_a_an(self):
         self.assertEqual(corrected("a apple"), "an apple")
         self.assertEqual(corrected("A apple"), "An apple")
@@ -80,6 +89,97 @@ class RuleTests(unittest.TestCase):
             "an E type",
         ):
             self.assertEqual(check(text), [], text)
+
+    def test_labels_named_i_are_untouched(self):
+        for text in (
+            "Chapter I is long.",
+            "Henry I has a castle.",
+            "Elizabeth I was the queen.",
+            "The pronoun I is capitalised.",
+            "See section i for details.",
+        ):
+            self.assertEqual(check(text), [], text)
+
+    def test_compound_subject_with_i(self):
+        self.assertEqual(corrected("Tom and I is late"), "Tom and I are late")
+        self.assertEqual(corrected("Tom and I was late"), "Tom and I were late")
+        self.assertEqual(corrected("Tom and I am late"), "Tom and I are late")
+        self.assertEqual(corrected("Tom and I has a car"), "Tom and I have a car")
+        self.assertEqual(corrected("Yesterday I has a question"), "Yesterday I have a question")
+        self.assertEqual(corrected("I are ready"), "I am ready")
+        # A new clause keeps the singular pronoun.
+        self.assertEqual(corrected("You are tall and I is short"), "You are tall and I am short")
+        for text in ("Tom and I are late", "Tom and I were late", "If I were you", "I am ready"):
+            self.assertEqual(check(text), [], text)
+
+    def test_reason_names_the_subject(self):
+        self.assertEqual(check("Tom and I is late")[0].reason, "Use 'are' with a compound subject.")
+        self.assertEqual(check("I is late")[0].reason, "Use 'am' with 'I'.")
+        edit = check("héllo I has")[0]
+        self.assertEqual(("héllo I has"[edit.start : edit.end], edit.replacement), ("I has", "I have"))
+
+    def test_echo_words_and_names_are_not_repetitions(self):
+        for text in (
+            "Knock knock. Who's there?",
+            "Ho ho ho, merry Christmas.",
+            "There there, it will be all right.",
+            "Now now, let's not argue.",
+            "Well well, look who is back.",
+            "Blah blah blah, nobody listens.",
+            "The scanner goes beep beep.",
+            "Right right, I get it. Look look!",
+            "Night night, sleep tight.",
+            "We flew to Bora Bora and Wagga Wagga.",
+        ):
+            self.assertEqual(check(text), [], text)
+        self.assertEqual(corrected("Bora bora is a place"), "Bora is a place")
+
+    def test_a_an_follows_the_sound(self):
+        for text in (
+            "a U-turn",
+            "a U-shaped valley",
+            "a unilateral decision",
+            "A Unicode character",
+            "a euthanasia debate",
+            "a UNICEF report",
+            "a unisex style",
+            "a utopia",
+            "a ushanka",
+            "A unicycle",
+            "a ewe",
+            "A USB-C port",
+            "a R-shaped bar",
+            "an uncle",
+            "an update",
+            "an unidentified object",
+            "an usher",
+            "an utter failure",
+        ):
+            self.assertEqual(check(text), [], text)
+        for wrong, right in (
+            ("an unilateral", "a unilateral"),
+            ("a uncle", "an uncle"),
+            ("an uterus", "a uterus"),
+            ("a heirloom", "an heirloom"),
+            ("a hourly rate", "an hourly rate"),
+            ("an unicorn", "a unicorn"),
+            ("an unicycle", "a unicycle"),
+            ("a update", "an update"),
+        ):
+            self.assertEqual(corrected(wrong), right)
+
+    def test_abbreviations_and_names(self):
+        self.assertEqual(check("Ping me on IM."), [])
+        self.assertEqual(corrected("IM sure"), "I'M sure")
+        self.assertEqual(check("He arrived early, as is his wont."), [])
+        self.assertEqual(corrected("He wont go."), "He won't go.")
+        for text in ("Teh Tarik is a drink.", "Daniel Teh signed the report."):
+            self.assertEqual(check(text), [], text)
+        self.assertEqual(corrected("Teh cat sat there."), "The cat sat there.")
+
+    def test_saw_as_a_noun(self):
+        self.assertEqual(check("The board has saw marks."), [])
+        self.assertEqual(corrected("I have saw it"), "I have seen it")
 
     def test_misused_phrases(self):
         self.assertEqual(corrected("could of gone"), "could have gone")
