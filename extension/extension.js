@@ -194,8 +194,18 @@ export default class Belleprose extends Extension {
                 return;
             const style = ['belleprose-line', item.kind === 'spelling' ? 'belleprose-spell' : '',
                 this._open && i === this._index ? 'belleprose-selected' : ''].join(' ');
-            const line = new St.Button({width: Math.max(width, 5), height: 3 * scale,
-                style_class: style, reactive: true, accessible_name: 'Review ' + item.old});
+            // The visible line keeps its exact position and 3 px height; the
+            // button extends below it so the underline is actually clickable.
+            // Clicks in the band below the line no longer reach the host app
+            // (empty space in single-line fields, leading in multi-line ones).
+            const stroke = new St.Bin({style_class: style, reactive: false});
+            stroke.set_size(Math.max(width, 5), 3 * scale);
+            const box = new St.BoxLayout({vertical: true, reactive: false});
+            box.add_child(stroke);
+            const line = new St.Button({style_class: 'belleprose-hit', reactive: true,
+                accessible_name: 'Review ' + item.old});
+            line.set_child(box);
+            line.set_size(Math.max(width, 5), 12 * scale);
             line.connect('clicked', () => {
                 this._index = i;
                 this._open = true;

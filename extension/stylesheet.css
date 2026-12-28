@@ -27,4 +27,11 @@
 .belleprose-badge:hover { background-color: #187858; }
 .belleprose-line { border-radius: 1px; background-color: #007a70; }
 .belleprose-spell { background-color: #d33743; }
-.belleprose-line:hover, .belleprose-selected { background-color: #227de0; }
+.belleprose-hit {
+  background-color: transparent;
+  border: none;
+  padding: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.belleprose-hit:hover .belleprose-line, .belleprose-hit .belleprose-selected { background-color: #227de0; }
