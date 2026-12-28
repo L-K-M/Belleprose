@@ -22,6 +22,20 @@ approach. Items already in review are listed at the top so they are not duplicat
   suggestions" row to "Keyboard shortcuts" and drop the duplicate header-bar button
 - PR #8 `mistral-5-flash/underline-hit-area` — enlarge the 3 px underline click target
   to 12 px while keeping the visible line identical
+- PR #9 `mistral-large-4/apply-all` — Apply-all action (`engine.apply_all` +
+  `Service.action("apply_all")` + All button in the card); covers #8 below
+- PR #10 `mistral-large-4/scope-selection-message` — a selection reaching past the
+  ±1250-char read window now reports "Select a shorter passage" instead of the
+  misleading 1,200-character limit
+- PR #11 `mistral-large-4/more-typos` — 16 more unambiguous misspellings in the offline
+  typo table (calender, collegue, wich, …)
+- PR #12 `mistral-large-4/card-details` — kind chip (Spelling/Grammar/Model/Rewrite),
+  "n / m" counter and struck-through original in the suggestion card; complements #23
+- PR #13 `mistral-large-4/preferences-menu-about` — hamburger menu with About dialog
+  and reset-to-defaults; the shortcuts-row rename is also covered by PR #7
+- PR #14 `mistral-large-4/settings-mtime-gate` — the 450 ms settings poll now stats the
+  file and re-reads only on mtime change; the field-snapshot/extents part of #3 below
+  remains open
 
 ## Bugs and correctness
 
@@ -136,6 +150,65 @@ numbers above are cross-referenced rather than repeated; nothing above was remov
 - The AT-SPI apply path (`engine.apply()`) inserts before deleting and verifies
   intermediate contents; stale-revision checks guard every D-Bus action; method calls
   are restricted to the Shell bus owner.
+
+## Additional findings (mistral-large-4 review)
+
+Unique entries from a third, independent review pass (full notes were kept in the
+reviewer's tmp.md). Entries that duplicate the numbers above are cross-referenced
+rather than repeated; nothing above was removed.
+
+25. **Card width vs. placement width mismatch (minor, visual)** —
+    `extension/extension.js` `_draw()` sets `card.width = min(366*scale, …)` but then
+    positions the card using `card.get_preferred_width(-1)[1]` (natural width). On narrow
+    work areas the forced width and the placement width disagree. Fix: clamp the natural
+    width and use the same value for `set_position`.
+26. **Offline rules do not span newlines** — `belleprose/rules.py`: the a/an article and
+    space-before-punctuation patterns match `[ \t]+` only, so "a\napple" and
+    "Hello \n, world" produce no edit. Probably deliberate to avoid joining lines;
+    either document it or extend the patterns where safe.
+27. **Foreign short words get English contraction false positives when only English
+    dictionaries are enabled** — `rules.check("ich bin im haus")` suggests "I'm".
+    The `known_elsewhere` guard only helps when a non-English dictionary is selected.
+    Known limitation (README already warns local grammar can misread other languages);
+    no cheap fix without risking English corrections.
+28. **Badge hidden when every suggestion has a visible underline** — `extension.js`
+    `_draw()` returns early when `count === items.length` and the popup is closed, so
+    the underlines are the only cue. By design (the badge covers fields without rects);
+    a "badge-only" settings toggle is listed under ideas below.
+29. **Suggestion kind was only encoded in underline color** — the card did not say
+    whether an item is Spelling/Grammar/Model/Rewrite, and cycling showed no position.
+    Covered by PR #12 (kind chip + "n / m" + strikethrough original).
+30. **Scope error copy for out-of-window selections** — `Snapshot.scope()` raised
+    "Select up to 1,200 characters." for selections that merely stick out of the read
+    window. Covered by PR #10.
+31. **More offline typo coverage** — the curated `_TYPOS` table missed common
+    misspellings. Covered by PR #11 (16 entries, with a "sandwich"-vs-"wich" guard test).
+
+### Ideas (delight and convenience, not yet picked)
+
+- Badge-only mode: hide the underlines and keep the count badge (settings flag +
+  extension check) for users who find squiggles noisy.
+- In-app editable shortcuts: write the extension gsettings schema from the preferences
+  window (Shell hot-reloads `Main.wm` bindings on schema changes); today the shortcuts
+  dialog only points to GNOME Settings.
+- Accent-color adoption for the Apply button, badge and selected underline via
+  `@accent_bg_color`/`@accent_fg_color` (GNOME 46+); PR #4 covers light/dark only.
+- Show which dictionary produced a spelling suggestion (e.g. "per de_DE") in the card
+  reason when several dictionaries are enabled.
+- Wavy squiggle underlines (repeating-linear-gradient) instead of a solid bar.
+- Brief badge pulse when new suggestions arrive; tiny "Applied" confirmation after a
+  successful Apply.
+- Character-level diff highlighting inside the card (related to #23).
+
+### Checked and cleared by this pass (do not report as bugs)
+
+- Local checking is fast enough to be stutter-free: measured `rules.check()` ≈ 1.3 ms
+  and `engine.local()` ≈ 2 ms on a full 2500-char window, behind a 380 ms debounce.
+- Scrolling does not stale the underlines: `Service.refresh()` republishes when the
+  recomputed rects change the payload, so positions update within 450 ms.
+- `Field.insert()` passing the UTF-8 byte length to AT-SPI `insert_text` is correct;
+  offsets stay character-based.
+- The empty-payload re-send in `Service.publish()` is self-limiting (see #16).
 
 ## Invariants to preserve (reviewed and currently solid)
 
