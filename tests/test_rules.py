@@ -98,17 +98,14 @@ class RuleTests(unittest.TestCase):
 
     def test_more_common_typos(self):
         for wrong, right in (
-            ("calender", "calendar"),
             ("collegue", "colleague"),
             ("comming", "coming"),
             ("existance", "existence"),
             ("independant", "independent"),
             ("occassion", "occasion"),
-            ("publically", "publicly"),
             ("recieved", "received"),
             ("refering", "referring"),
             ("rythm", "rhythm"),
-            ("supercede", "supersede"),
             ("tendancy", "tendency"),
             ("truely", "truly"),
             ("vaccuum", "vacuum"),
@@ -119,6 +116,18 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(corrected("Wich one?"), "Which one?")
         # "wich" inside "sandwich" must not match.
         self.assertEqual(check("a sandwich please"), [])
+
+    def test_valid_or_variant_words_are_not_typos(self):
+        # "calender" (the roller machine), "publically" and "supercede" are
+        # valid or dictionary-listed words; an unconditional replacement
+        # would corrupt correct text.
+        for text in (
+            "the calender smooths the paper",
+            "Calender rolls shape steel",
+            "publically available records",
+            "she will supercede him as chair",
+        ):
+            self.assertEqual(check(text), [], text)
 
     def test_edits_are_sorted_and_non_overlapping(self):
         text = "I has teh cat , and she have alot"
