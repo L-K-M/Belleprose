@@ -135,12 +135,6 @@ class Preferences(Adw.ApplicationWindow):
         self.save_button = Gtk.Button(label="Save", css_classes=["suggested-action"])
         self.save_button.connect("clicked", lambda *_: self.run(save=True))
         bar.pack_end(self.save_button)
-        shortcuts = Gtk.Button(
-            icon_name="preferences-desktop-keyboard-shortcuts-symbolic",
-            tooltip_text="Keyboard shortcuts",
-        )
-        shortcuts.connect("clicked", self.shortcuts)
-        bar.pack_start(shortcuts)
         menu_model = Gio.Menu()
         menu_model.append("Keyboard shortcuts", "app.shortcuts")
         menu_model.append("Reset to defaults", "app.reset")
@@ -152,9 +146,9 @@ class Preferences(Adw.ApplicationWindow):
             ("reset", lambda *_: self.reset_defaults()),
             ("about", lambda *_: self.about()),
         ):
-            action = Gio.SimpleAction.new(name, None)
-            action.connect("activate", callback)
-            app.add_action(action)
+            simple = Gio.SimpleAction.new(name, None)
+            simple.connect("activate", callback)
+            app.add_action(simple)
         bar.pack_end(Gtk.MenuButton(menu_model=menu_model, icon_name="open-menu-symbolic", tooltip_text="Menu"))
         self.toolbar = Adw.ToolbarView()
         self.toolbar.add_top_bar(bar)
