@@ -2,7 +2,9 @@
 
 Freshness matches the uncached behavior: every lookup that is not concurrent
 with an in-flight lookup of the same slot spawns its own secret-tool, so a
-key replaced or removed in another process is picked up immediately.
+key replaced or removed in another process is picked up immediately. A lookup
+that starts during a store/clear of its slot never delivers a result that may
+predate that write after the write returns; its callers retry instead.
 """
 
 import sys
@@ -51,10 +53,12 @@ class KeyringCoalescingTests(unittest.TestCase):
     def setUp(self):
         with keys._lock:
             keys._inflight.clear()
+            keys._writing.clear()
 
     def tearDown(self):
         with keys._lock:
             keys._inflight.clear()
+            keys._writing.clear()
 
     def test_sequential_lookups_are_always_fresh(self):
         """A key replaced in another process is picked up by the next lookup."""
@@ -121,6 +125,151 @@ class KeyringCoalescingTests(unittest.TestCase):
             # The pre-store lookup keeps its own result; it started before the store.
             self.assertEqual(stale, ["old"])
             self.assertEqual(keys._inflight, {})  # completion repopulated nothing
+
+    def test_lookup_during_store_retries_after_store_returns(self):
+        """A lookup started during a store must not deliver the pre-store value
+        after the store returns; it retries with a fresh subprocess."""
+        store_started = threading.Event()
+        allow_store_return = threading.Event()
+        lookup_started = threading.Event()
+        allow_lookup_return = threading.Event()
+        lookups = []
+
+        def fake_run(args, **kwargs):
+            if args[1] == "store":
+                store_started.set()
+                allow_store_return.wait(5)
+                return completed()
+            lookups.append(args)
+            if len(lookups) == 1:
+                lookup_started.set()
+                allow_lookup_return.wait(5)
+                return completed("old\n")
+            return completed("new\n")
+
+        with patch("belleprose.keys.subprocess.run", side_effect=fake_run):
+            stored = []
+            store = threading.Thread(target=run_keyring, args=(stored, prefs(), "store", "new"))
+            store.start()
+            self.assertTrue(store_started.wait(5))
+            found = []
+            lookup = threading.Thread(target=run_keyring, args=(found,))
+            lookup.start()
+            self.assertTrue(lookup_started.wait(5))
+            # The store returns while the lookup's subprocess is still in flight.
+            allow_store_return.set()
+            store.join(5)
+            self.assertFalse(store.is_alive())
+            self.assertEqual(stored, [""])
+            # The lookup's first subprocess now finishes with the pre-store value.
+            allow_lookup_return.set()
+            lookup.join(5)
+            self.assertFalse(lookup.is_alive())
+            self.assertEqual(found, ["new"])  # retried; "old" was never delivered
+            self.assertEqual(len(lookups), 2)
+            self.assertEqual(keys._inflight, {})
+            self.assertEqual(keys._writing, {})
+
+    def test_waiter_during_store_also_retries(self):
+        """A caller that coalesced onto a lookup started during a store must not
+        receive the pre-store value after the store returns either."""
+        store_started = threading.Event()
+        allow_store_return = threading.Event()
+        lookup_started = threading.Event()
+        allow_lookup_return = threading.Event()
+        lookups = []
+
+        def fake_run(args, **kwargs):
+            if args[1] == "store":
+                store_started.set()
+                allow_store_return.wait(5)
+                return completed()
+            lookups.append(args)
+            if len(lookups) == 1:
+                lookup_started.set()
+                allow_lookup_return.wait(5)
+                return completed("old\n")
+            return completed("new\n")
+
+        with patch("belleprose.keys.subprocess.run", side_effect=fake_run):
+            store = threading.Thread(target=run_keyring, args=([], prefs(), "store", "new"))
+            store.start()
+            self.assertTrue(store_started.wait(5))
+            results = []
+            owner = threading.Thread(target=run_keyring, args=(results,))
+            owner.start()
+            self.assertTrue(lookup_started.wait(5))
+            waiter = threading.Thread(target=run_keyring, args=(results,))
+            waiter.start()
+            self.assertTrue(wait_until_attached(waiter), "waiter never coalesced")
+            allow_store_return.set()
+            store.join(5)
+            self.assertFalse(store.is_alive())
+            allow_lookup_return.set()
+            owner.join(5)
+            waiter.join(5)
+            self.assertFalse(owner.is_alive())
+            self.assertFalse(waiter.is_alive())
+            self.assertEqual(sorted(results), ["new", "new"])
+            self.assertEqual(keys._inflight, {})
+            self.assertEqual(keys._writing, {})
+
+    def test_lookup_during_overlapping_writes_retries(self):
+        """With two overlapping stores, a lookup started during the first must
+        not deliver a value that predates a store which returned earlier."""
+        state = ["v0"]
+        store_calls = []
+        lookup_calls = []
+        store_started = [threading.Event(), threading.Event()]
+        allow_store = [threading.Event(), threading.Event()]
+        lookup_started = [threading.Event() for _ in range(4)]
+        allow_lookup = [threading.Event() for _ in range(4)]
+
+        def fake_run(args, **kwargs):
+            if args[1] == "store":
+                index = len(store_calls)
+                store_calls.append(args)
+                store_started[index].set()
+                allow_store[index].wait(5)
+                state[0] = "v%d" % (index + 1)
+                return completed()
+            index = len(lookup_calls)
+            lookup_calls.append(args)
+            captured = state[0]  # the subprocess read the keyring when it started
+            lookup_started[index].set()
+            allow_lookup[index].wait(5)
+            return completed(captured + "\n")
+
+        with patch("belleprose.keys.subprocess.run", side_effect=fake_run):
+            first = threading.Thread(target=run_keyring, args=([], prefs(), "store", "one"))
+            first.start()
+            self.assertTrue(store_started[0].wait(5))
+            found = []
+            lookup = threading.Thread(target=run_keyring, args=(found,))
+            lookup.start()
+            self.assertTrue(lookup_started[0].wait(5))
+            # A second store starts while the first store and the lookup are in
+            # flight; its write-start detach must mark the during-write lookup
+            # for retry, not delivery.
+            second = threading.Thread(target=run_keyring, args=([], prefs(), "store", "two"))
+            second.start()
+            self.assertTrue(store_started[1].wait(5))
+            allow_store[0].set()
+            first.join(5)
+            self.assertFalse(first.is_alive())
+            # The lookup's first subprocess finishes with the value it read
+            # before either store committed.
+            allow_lookup[0].set()
+            allow_store[1].set()
+            second.join(5)
+            self.assertFalse(second.is_alive())
+            for event in allow_lookup[1:]:
+                event.set()
+            lookup.join(5)
+            self.assertFalse(lookup.is_alive())
+            self.assertEqual(found, ["v2"])  # never the pre-store "v0" or "v1"
+            self.assertEqual(keys._inflight, {})
+            self.assertEqual(keys._writing, {})
 
     def test_errors_reach_waiters_and_are_not_retained(self):
         release = threading.Event()
