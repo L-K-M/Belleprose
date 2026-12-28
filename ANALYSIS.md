@@ -3,6 +3,7 @@
 Review notes for future work on Belleprose (GNOME Shell extension + Python D-Bus
 service). Entries are shovel-ready: each names the file, the problem and a suggested
 approach. Items already in review are listed at the top so they are not duplicated.
+Entry numbers are stable references; numbers omitted below are covered by open PRs.
 
 ## In review (open PRs, not yet merged)
 
@@ -40,16 +41,24 @@ approach. Items already in review are listed at the top so they are not duplicat
 - PR #14 `mistral-large-4/settings-mtime-gate` — the 450 ms settings poll now stats the
   file and re-reads only on mtime change; the field-snapshot/extents part of #3 below
   remains open
-
-## Bugs and correctness
-
-1. **Sentence scope at whitespace boundaries** — `belleprose/engine.py`,
-   `Snapshot.scope()`: with the caret exactly at the end of sentence-ending whitespace
-   (e.g. right after `Hi. `), the BOUNDARY loop selects the *previous* sentence instead of
-   the one starting at the caret. Suggested fix: when `boundary.end() == cursor` and the
-   gap is whitespace-only, treat the caret as starting the next sentence (set
-   `start = boundary.end()` and keep scanning for `end`). Add tests in
-   `tests/test_engine.py` for caret positions at and around `. ` boundaries.
+- PR #15 `swe-2-1/sentence-start-scope` — caret at the first character after sentence
+  boundary whitespace selects the following sentence for model checks
+- PR #16 `swe-2-1/preserve-repeat-whitespace` — repeated-word corrections preserve
+  surrounding whitespace and paragraph structure instead of collapsing it
+- PR #17 `swe-2-1/sensitive-field-labels` — sensitive-field detection covers passkeys,
+  card verification codes, security/verification codes, 2FA and SSN labels
+- PR #18 `swe-2-1/clear-missing-key` — removing an already-absent Secret Service key is
+  treated as success while locked-keyring errors still fail
+- PR #19 `swe-2-1/spelling-capitalization` — spelling replacements copy the input word's
+  capitalization when dictionaries return lowercase suggestions
+- PR #20 `swe-2-1/markdown-fences` — deliberately protect backtick/tilde fenced code,
+  including four-marker and unclosed trailing fences
+- PR #21 `swe-2-1/cache-settings` — one-entry thread-safe settings cache keyed by path,
+  inode, mtime and size; overlaps PR #14 and should be compared with it before either is
+  merged
+- PR #22 `swe-2-1/overlay-usability` — larger invisible underline hit target, kind label
+  and count-aware badge accessibility; overlaps parts of PR #8 and PR #12 and should be
+  reconciled with them
 
 ## Performance
 
@@ -139,11 +148,13 @@ numbers above are cross-referenced rather than repeated; nothing above was remov
 23. **Character-level diff in the card** — highlight what changed between the original
     and the proposal instead of stacking two plain texts; especially useful for
     rewrites.
-24. **Considered and deferred: an mtime cache for `config.load()`** — the service
+24. **Settings-cache tradeoff (competing implementations in review)** — the service
     re-reads and re-validates `settings.json` on every poll and field access, but the
     gain is sub-millisecond and settings freshness is privacy-relevant (consent
-    revocation must propagate immediately). The `GFileMonitor` approach in #3 is the
-    better fix; a plain cache adds risk where the payoff is small.
+    revocation must propagate immediately). PR #14 gates rereads on mtime, while PR #21
+    caches by path, inode, mtime and size with a thread lock. Compare them carefully and
+    keep at most one; the broader field-snapshot/extents polling in #3 remains open, and
+    a `GFileMonitor` with a slow fallback is still the cleaner long-term design.
 
 ### Checked and cleared (do not report as bugs)
 
@@ -174,7 +185,9 @@ rather than repeated; nothing above was removed.
     dictionaries are enabled** — `rules.check("ich bin im haus")` suggests "I'm".
     The `known_elsewhere` guard only helps when a non-English dictionary is selected.
     Known limitation (README already warns local grammar can misread other languages);
-    no cheap fix without risking English corrections.
+    no cheap fix without risking English corrections. A future medium-effort mitigation is
+    dominant-language detection per paragraph/sentence, suppressing English-only grammar
+    there while still allowing spelling checks in the user's selected dictionaries.
 28. **Badge hidden when every suggestion has a visible underline** — `extension.js`
     `_draw()` returns early when `count === items.length` and the popup is closed, so
     the underlines are the only cue. By design (the badge covers fields without rects);
@@ -187,6 +200,73 @@ rather than repeated; nothing above was removed.
     window. Covered by PR #10.
 31. **More offline typo coverage** — the curated `_TYPOS` table missed common
     misspellings. Covered by PR #11 (16 entries, with a "sandwich"-vs-"wich" guard test).
+
+## Additional findings (swe-2-1 review)
+
+Entries implemented by this pass are listed only under “In review” above. Entries that
+turned out to duplicate concurrent work are cross-referenced there rather than repeated.
+
+32. **Deletion corrections cannot be represented** — `belleprose/model.py` `parse()`
+    rejects empty replacements and `belleprose/engine.py` `apply()` also rejects them, so
+    even a correct “remove this extra word/punctuation” model edit is impossible. The
+    insert-before-delete invariant is valuable, so do not simply allow empty replacements:
+    design a separate deletion-only path that verifies the exact target, deletes once and
+    verifies the result, with tests for refused/truncated host edits.
+33. **In-flight model work is not cancellable** — `model.send()` checks cancellation only
+    before the request. Because the service has one model worker, a stale network request
+    can block newer requests until the 25 s timeout (and a keyring call can block longer).
+    Introduce generation-aware cancellation that closes the active connection, or use a
+    cancellable HTTP client; at minimum check cancellation again before parsing/using a
+    response.
+34. **Suggestion limits are silent** — the spelling scan stops after 12 suggestions and
+    `Service.complete()` keeps only the 8 nearest edits. Users cannot tell whether more
+    issues exist. Carry `total`/`truncated` metadata in the update payload and show a
+    quiet “+n more” affordance or add paging.
+35. **Protected-region heuristics remain uneven** — `belleprose/rules.py` protects double
+    and curly quotes but not single-quoted quotations; inline-backtick matching can span
+    lines, and broad slash-containing tokens can protect more prose than intended. PR #20
+    covers fenced blocks only. Add focused regression cases before tightening these
+    heuristics; stay conservative rather than building a broad parser.
+36. **Wrapped ranges still get incomplete underlines** — `Field.rect()` falls back to the
+    first character when a range crosses lines. Proper line fragments need multiple
+    geometry spans, but naive per-character AT-SPI calls would worsen the 450 ms polling
+    cost. Cache geometry or compute detailed fragments only for the open/selected item.
+37. **Shell update payloads are not shape-checked** — `extension/extension.js` calls
+    `JSON.parse()` and then trusts `state.items`. A malformed payload should not throw in
+    the Shell main loop even though the service is the expected sender. Wrap parsing in
+    `try`/`catch` and validate the small schema before updating state.
+38. **Exclusion picker has no empty state** — filtering installed apps in
+    `preferences.py` can leave a blank boxed list, and “Exclude exact name” uses different
+    vocabulary from the surrounding “app ID” copy. Add a visible no-matches/loading state
+    and use one precise term.
+39. **Provider setup errors are not actionable enough** — authentication, quota, offline
+    server, missing model and model-not-capable failures mostly collapse into generic
+    messages. Map common HTTP/provider responses to recovery copy and add local-server
+    setup guidance for Ollama/llama.cpp without auto-downloading anything.
+40. **First-run setup is not guided** — the user must infer enable → save → possibly sign
+    out/in → use Super+Alt+P. Add a compact status/checklist near the top of preferences
+    while keeping the expert settings visible; do not turn the window into a wizard.
+41. **Small application icons are illegible** — the detailed quill artwork collapses into
+    a pale-green blob at 16–32 px. Create simplified small-size assets with a stronger
+    silhouette, less border/filigree and verified contrast in Activities; do not simply
+    downscale the large artwork.
+42. **Investigate AT-SPI object identity before changing it** — `Service.event()` compares
+    Python wrapper objects. If pyatspi can create distinct wrappers for one accessible,
+    typing may reset field state unnecessarily; if wrappers are stable, the current code is
+    fine. Instrument on GNOME/Linux before choosing a stable accessible key.
+43. **Repeated unknown words retrigger spelling work** — names and technical terms are the
+    words most likely to be absent from dictionaries and to repeat. A bounded per-settings
+    memoization layer for dictionary `check`/`suggest` would reduce Hunspell work,
+    especially because caret movement rescans text. It must invalidate whenever selected
+    dictionaries or settings change.
+44. **Host-editor integration is architecturally limited** — a Shell overlay cannot join
+    application context menus or native proofreading UI. An optional GTK input method/module
+    or editor plugins would be a much better long-term integration, but it is a separate
+    architecture rather than a quick extension patch.
+45. **Explicit Save semantics need clearer in-place feedback** — grouping provider consent,
+    keyring writes and extension activation behind Save is reasonable, but users should be
+    told that the group is atomic and see progress/success near the Save button. Preserve
+    explicit Save; improve copy rather than switching to implicit writes.
 
 ### Ideas (delight and convenience, not yet picked)
 
@@ -203,6 +283,21 @@ rather than repeated; nothing above was removed.
 - Brief badge pulse when new suggestions arrive; tiny "Applied" confirmation after a
   successful Apply.
 - Character-level diff highlighting inside the card (related to #23).
+- Custom rewrite instructions alongside the four fixed styles, with prompt-injection and
+  privacy copy reviewed before exposing the field.
+- Quiet writing mode: show only spelling while drafting, then offer a deliberate grammar
+  review pass.
+- Transient per-field review trail (“n applied, n ignored”) that disappears with focus and
+  never persists prose.
+- A subtle draw-on ink animation for newly appearing underlines, under 150 ms and fully
+  disabled by reduced-motion settings.
+- Try side placement for the suggestion card when there is empty space, so it covers less
+  of the paragraph being edited.
+- If PR #12's strikethrough is not enough, add quiet “Current” and “Suggestion” captions
+  rather than relying on color/typography alone.
+- Give the card a restrained Belle Époque/quill accent or refined typographic hierarchy so
+  it feels crafted rather than generic; do this only after correctness and accessibility
+  work, and never let ornament compete with the correction.
 
 ### Checked and cleared by this pass (do not report as bugs)
 
