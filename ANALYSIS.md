@@ -19,9 +19,12 @@ Entry numbers are stable references; numbers omitted below are covered by open P
   of #7 below
 - PR #6 `mistral-5-flash/cache-keyring-lookups` — coalesce concurrent Secret Service
   lookups of one slot into a single `secret-tool` call; nothing is retained between
-  calls, so keys replaced or removed in another process stay fresh (revised after
+  calls, so keys replaced or removed in another process stay fresh (revised twice after
   review: the first version's process-lifetime cache could serve stale or empty keys
-  indefinitely across processes)
+  indefinitely across processes; the second round keeps `operation` in scope in `_run`
+  so the clear-missing-key error-path change merges cleanly, and retries lookups that
+  started during an in-process store/clear instead of delivering a possibly stale
+  result after the write returns)
 - PR #7 `mistral-5-flash/prefs-shortcuts-row` — retitle the misleading "Review
   suggestions" row to "Keyboard shortcuts" and drop the duplicate header-bar button
 - PR #8 `mistral-5-flash/underline-hit-area` — enlarge the 3 px underline click target
