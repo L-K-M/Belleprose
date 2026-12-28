@@ -135,12 +135,6 @@ class Preferences(Adw.ApplicationWindow):
         self.save_button = Gtk.Button(label="Save", css_classes=["suggested-action"])
         self.save_button.connect("clicked", lambda *_: self.run(save=True))
         bar.pack_end(self.save_button)
-        shortcuts = Gtk.Button(
-            icon_name="preferences-desktop-keyboard-shortcuts-symbolic",
-            tooltip_text="Keyboard shortcuts",
-        )
-        shortcuts.connect("clicked", self.shortcuts)
-        bar.pack_start(shortcuts)
         self.toolbar = Adw.ToolbarView()
         self.toolbar.add_top_bar(bar)
         self.page = Adw.PreferencesPage()
@@ -164,7 +158,9 @@ class Preferences(Adw.ApplicationWindow):
         self.languages = {}
         self.setup_dictionaries(prefs.languages)
         self.guide = action(
-            "Review suggestions", self.shortcuts, subtitle="Click an underline or press Super + Alt + P."
+            "Keyboard shortcuts",
+            self.shortcuts,
+            subtitle="Click an underline or press Super + Alt + P to review a suggestion.",
         )
         group(self.page, "", self.enabled, self.spelling, self.grammar, self.guide)
 
