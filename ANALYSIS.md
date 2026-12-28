@@ -16,8 +16,11 @@ approach. Items already in review are listed at the top so they are not duplicat
 - PR #5 `mistral-5-flash/always-ignored-words` — persistent "Always ignored words" list
   (settings field + engine filter + preferences UI); covers the personal-dictionary half
   of #7 below
-- PR #6 `mistral-5-flash/cache-keyring-lookups` — cache Secret Service lookups per
-  provider slot instead of spawning `secret-tool` on every model request
+- PR #6 `mistral-5-flash/cache-keyring-lookups` — coalesce concurrent Secret Service
+  lookups of one slot into a single `secret-tool` call; nothing is retained between
+  calls, so keys replaced or removed in another process stay fresh (revised after
+  review: the first version's process-lifetime cache could serve stale or empty keys
+  indefinitely across processes)
 - PR #7 `mistral-5-flash/prefs-shortcuts-row` — retitle the misleading "Review
   suggestions" row to "Keyboard shortcuts" and drop the duplicate header-bar button
 - PR #8 `mistral-5-flash/underline-hit-area` — enlarge the 3 px underline click target
