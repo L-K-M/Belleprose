@@ -155,12 +155,113 @@ class DesktopTests(unittest.TestCase):
             self.assertEqual(job(), [])
             connection.return_value.request.assert_not_called()
 
-    def spelled(self):
+    def session(self, text="I has teh pen."):
+        """A daemon with one checked snapshot and no shell, so publish() only records its message."""
         daemon = Service.__new__(Service)
-        daemon.listening, daemon.revision, daemon.display_id, daemon.display_key = True, 1, 7, None
-        daemon.snapshot = Snapshot("I repor x", 0, 9, 9)
+        daemon.snapshot = Snapshot(text, 0, len(text), len(text))
+        daemon.revision, daemon.display_id, daemon.display_key = 1, 7, None
+        daemon.field = Mock()
+        daemon.field().snapshot.return_value = daemon.snapshot
+        daemon.settings = Settings(enabled=True)
+        daemon.shell, daemon.node, daemon.listening = "", object(), True
+        daemon.edits, daemon.originals, daemon.ignored, daemon.keep, daemon.hint = [], {}, [], [], None
+        daemon.futures, daemon.timers, daemon.last_update = {}, {}, None
+        daemon.cancelled = threading.Event()
+        daemon.submit, daemon.publish, daemon.reset = Mock(), Mock(), Mock()
+        return daemon
+
+    def test_model_check_keeps_offline_suggestions(self):
+        daemon = self.session()
+        local = Edit(6, 9, "the", "Fix the misspelling 'teh'.", "grammar")
+        daemon.edits, daemon.originals = [local], {local: "teh"}
+        future = Future()
+        future.set_result([Edit(0, 5, "I have", "Agreement.", "model")])
+        daemon.complete(1, "model", future, True)
+        self.assertEqual([(e.kind, e.start) for e in daemon.edits], [("model", 0), ("grammar", 6)])
+        self.assertEqual(daemon.originals[daemon.edits[0]], "I has")
+        daemon.publish.assert_called_once_with("", True)
+
+    def test_failed_model_check_keeps_offline_suggestions(self):
+        daemon = self.session()
+        daemon.edits = [Edit(6, 9, "the", "Fix the misspelling 'teh'.", "grammar")]
+        future = Future()
+        future.set_exception(ValueError("The model did not answer for 25 seconds."))
+        daemon.complete(1, "model", future, True)
+        self.assertEqual([e.replacement for e in daemon.edits], ["the"])
+        daemon.publish.assert_called_once_with("The model did not answer for 25 seconds.", True)
+
+    def test_model_check_leaves_the_edits_and_the_revision_alone(self):
+        daemon = self.session()
+        daemon.check = Mock()
+        daemon.action("check", 0, 0)
+        daemon.reset.assert_not_called()
+        daemon.check.assert_called_once_with("check")
+
+    def test_check_drops_suggestions_whose_words_changed(self):
+        # The suggestions were made for "I has teh pen."; the first two words changed since.
+        daemon = self.session("He is teh pen.")
+        first, second = Edit(0, 5, "I have", "Agreement.", "model"), Edit(6, 9, "the", "Spelling.", "grammar")
+        daemon.edits, daemon.originals = [first, second], {first: "I has", second: "teh"}
+        daemon.changed = False
+        daemon.check()
+        self.assertEqual(daemon.edits, [second])
+        daemon.submit.assert_called_once()
+
+    def test_apply_hands_the_other_model_suggestions_to_the_next_check(self):
+        daemon = self.session("I has teh pen. And alot more.")
+        first = Edit(0, 5, "I have", "Agreement.", "model")
+        second = Edit(10, 13, "pin", "Wrong word.", "model")
+        daemon.edits, daemon.originals = [first, second], {first: "I has", second: "pen"}
+        daemon.ignored = [(6, "teh"), (15, "And"), (2, "has")]
+        daemon.reset = lambda **options: Service.reset(daemon, **options)
+        with patch("belleprose.service.engine.apply"):
+            daemon.action("apply", 7, 0)
+        self.assertEqual(daemon.edits, [])
+        self.assertEqual([(e.start, e.end, word) for e, word in daemon.keep], [(11, 14, "pen")])
+        # An ignored word inside the applied span is gone; the others move past it.
+        self.assertEqual(daemon.ignored, [(7, "teh"), (16, "And")])
+        # The next check finds the word at its new position and brings the suggestion back.
+        daemon.snapshot = Snapshot("I have teh pen. And alot more.", 0, 28, 28)
+        daemon.field().snapshot.return_value = daemon.snapshot
+        daemon.check()
+        self.assertEqual([(e.kind, e.start, e.replacement) for e in daemon.edits], [("model", 11, "pin")])
+        self.assertEqual(daemon.keep, [])
+        self.assertEqual(daemon.ignored, [(7, "teh"), (16, "And")])
+
+    def test_dismiss_keeps_suggestions_but_drops_pending_work(self):
+        daemon = self.session()
+        daemon.edits = [Edit(6, 9, "the", "Fix the misspelling 'teh'.", "grammar")]
+        stop = daemon.cancelled
+        daemon.action("dismiss", 7, 0)
+        daemon.reset.assert_not_called()
+        daemon.publish.assert_called_once_with()
+        self.assertEqual(daemon.revision, 2)
+        self.assertTrue(stop.is_set())
+        self.assertEqual([e.replacement for e in daemon.edits], ["the"])
+        # Without suggestions a dismissal is a full reset.
+        daemon.edits = []
+        daemon.action("dismiss", 7, 0)
+        daemon.reset.assert_called_once()
+
+    def test_ignore_continues_at_the_next_suggestion(self):
+        daemon = self.session("I has teh pen.")
+        edits = [
+            Edit(0, 5, "I have", "a", "model"),
+            Edit(6, 9, "the", "b", "grammar"),
+            Edit(10, 13, "pin", "c", "model"),
+        ]
+        daemon.edits = list(edits)
+        daemon.action("ignore", 7, 1)
+        self.assertEqual(daemon.edits, [edits[0], edits[2]])
+        self.assertEqual(daemon.ignored, [(6, "teh")])
+        self.assertEqual(daemon.hint, 1)
+        self.assertEqual(set(daemon.originals.values()), {"I has", "pen"})
+        daemon.publish.assert_called_once_with("", True)
+
+    def spelled(self):
+        daemon = self.session("I repor x")
         daemon.edits = [Edit(2, 7, "report", "Check the spelling.", "spelling", ("repo", "roper"))]
-        daemon.field, daemon.publish, daemon.reset, daemon.later = Mock(), Mock(), Mock(), Mock()
+        daemon.later = Mock()
         return daemon
 
     def test_apply_takes_the_chosen_alternative_spelling(self):
@@ -169,11 +270,10 @@ class DesktopTests(unittest.TestCase):
             daemon.action("apply:2", 7, 0)
             self.assertEqual(apply.call_args.args[2].replacement, "roper")
             # Out of range or not a number: the first suggestion.
-            daemon.action("apply:9", 7, 0)
-            self.assertEqual(apply.call_args.args[2].replacement, "report")
-            daemon.action("apply:x", 7, 0)
-            daemon.action("apply", 7, 0)
-            self.assertEqual(apply.call_count, 4)
+            for command in ("apply:9", "apply:x", "apply:0", "apply"):
+                daemon.action(command, 7, 0)
+                self.assertEqual(apply.call_args.args[2].replacement, "report")
+            self.assertEqual(apply.call_count, 5)
 
     def test_update_carries_the_alternative_spellings(self):
         import json
@@ -195,9 +295,11 @@ class DesktopTests(unittest.TestCase):
         daemon.node = node
         daemon.cancelled = stop = threading.Event()
         daemon.futures, daemon.timers, daemon.ignored = {}, {}, [(1, "old")]
+        daemon.keep = [(1, "old")]
         daemon.revision, daemon.last_update = 3, None
         daemon.event(SimpleNamespace(source=node, type="object:state-changed:focused", detail1=0))
         self.assertTrue(stop.is_set())
         self.assertIsNone(daemon.node)
         self.assertFalse(daemon.ignored)
         self.assertIsNone(daemon.snapshot)
+        self.assertEqual(daemon.keep, [])

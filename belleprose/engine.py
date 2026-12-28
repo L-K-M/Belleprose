@@ -161,6 +161,36 @@ def suggestions(word, dictionaries):
     return ranked(word, choices, known)
 
 
+def remaining(edits, index, original, applied=None):
+    """The edits left after edits[index] is applied, each with the text it marks.
+
+    Edits before the applied one keep their offsets. Edits after it move by the length change.
+    Anything that overlapped the applied span is gone: its text no longer exists. ``applied``
+    is the edit as it was applied, which may carry another spelling than the one on screen.
+    """
+    applied = applied or edits[index]
+    delta = len(applied.replacement) - (applied.end - applied.start)
+    kept = []
+    for position, edit in enumerate(edits):
+        if position == index:
+            continue
+        if edit.end <= applied.start:
+            kept.append((edit, original(edit)))
+        elif edit.start >= applied.end:
+            kept.append((shift(edit, delta), original(edit)))
+    return kept
+
+
+def shifted(positions, applied):
+    """Move ignored-word positions past an applied edit; positions inside its span are dropped."""
+    delta = len(applied.replacement) - (applied.end - applied.start)
+    return [
+        (pos + delta if pos >= applied.end else pos, word)
+        for pos, word in positions
+        if pos < applied.start or pos >= applied.end
+    ]
+
+
 def local(snapshot, settings, dictionaries):
     text = snapshot.text
     others = [d for d in dictionaries if not getattr(d, "tag", "en_US").startswith("en_")]

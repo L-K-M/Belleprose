@@ -72,6 +72,9 @@ class Service:
         self.last_update = None
         self.snapshot = None
         self.edits = []
+        self.originals = {}  # the field text each edit marks, to recognise it again after an edit
+        self.keep = []  # suggestions that Apply left behind, for the next check to bring back
+        self.hint = None  # where the popup should continue after Ignore
         self.changed = False
         self.ignored = []
         self.listener = A.EventListener.new(self.event)
@@ -119,6 +122,7 @@ class Service:
                 self.window, self.pid, self.app = params.unpack()
                 self.listen()
                 self.ignored.clear()
+                self.keep.clear()
                 self.reset()
                 if self.pid <= 0 or not self.settings.allows(self.app):
                     self.node = None
@@ -141,7 +145,8 @@ class Service:
 
         self.timers[name] = GLib.timeout_add(delay, run)
 
-    def reset(self, *, changed=False):
+    def cancel(self):
+        """Drop every pending result: work in flight belongs to text or a state that is gone."""
         self.cancelled.set()
         self.cancelled = threading.Event()
         for future in self.futures.values():
@@ -151,13 +156,19 @@ class Service:
             GLib.source_remove(timer)
         self.timers.clear()
         self.revision += 1
+        self.display_key = None
+
+    def reset(self, *, changed=False):
+        self.cancel()
         self.snapshot = None
         self.changed = changed
         self.edits = []
+        self.originals = {}
+        self.hint = None
         self.message, self.opened = "", False
-        self.display_key = None
         if self.node is None:
             self.ignored.clear()
+            self.keep.clear()
         if self.last_update:
             self.publish()
 
@@ -175,6 +186,7 @@ class Service:
                 return
             self.node = node
             self.ignored.clear()
+            self.keep.clear()
             self.changed = False
         typed = kind.startswith("object:text-changed")
         self.reset(changed=typed or self.changed)
@@ -194,7 +206,13 @@ class Service:
             if manual:
                 self.publish("Click in an editable, non-private text field and try again.", True)
             return
-        self.snapshot = snapshot
+        previous, self.snapshot = self.snapshot, snapshot
+        # A model check keeps the suggestions on screen, but only those that still mark the same words.
+        self.edits = [
+            e
+            for e in self.edits
+            if previous is not None and self.original(e.start, e.end) == self.originals.get(e)
+        ]
         self.ignored = [
             (pos, word)
             for pos, word in self.ignored
@@ -202,10 +220,17 @@ class Service:
         ]
         settings = self.settings
         if manual:
+            self.keep = []
             self.ask(manual)
             return
         if not snapshot.text.strip():
             return
+        # Model suggestions cannot be recomputed offline, so Apply hands them on at their new positions.
+        self.edits = engine.merge(self.edits, [
+            edit for edit, text in self.keep if self.original(edit.start, edit.end) == text
+        ])
+        self.remember()
+        self.keep = []
         self.submit("local", lambda: engine.local(snapshot, settings, dictionaries(settings.languages)))
         if self.changed and settings.automatic and not snapshot.selection:
             self.later("automatic", 1150, lambda: self.ask("automatic"))
@@ -272,28 +297,41 @@ class Service:
                 self.publish(error, manual)
             return
         if manual:
-            self.edits = edits
-        elif name == "model":
-            self.edits = engine.merge(edits, self.edits)
-        else:
-            self.edits = engine.merge(self.edits, edits)
-        if not manual:
-            self.edits = [
-                e for e in self.edits if (e.start, self.original(e.start, e.end)) not in self.ignored
+            # What the model found leads. Offline suggestions follow where they do not overlap.
+            others = [
+                e for e in self.edits if not any(p.start < e.end and e.start < p.end for p in edits)
             ]
-        self.edits = sorted(self.edits, key=lambda e: abs(e.end - self.snapshot.caret))[:8]
+            self.edits = edits + sorted(others, key=lambda e: abs(e.end - self.snapshot.caret))
+        elif name == "local":
+            self.edits = engine.merge(self.edits, edits)
+        else:
+            self.edits = engine.merge(edits, self.edits)
+        self.edits = [
+            e for e in self.edits if (e.start, self.original(e.start, e.end)) not in self.ignored
+        ]
+        if not manual:
+            self.edits = sorted(self.edits, key=lambda e: abs(e.end - self.snapshot.caret))[:8]
+        self.edits = self.edits[:8]
+        self.remember()
         self.publish("No changes suggested." if manual and not edits else "", manual)
 
+    def remember(self):
+        self.originals = {e: self.original(e.start, e.end) for e in self.edits}
+
     def action(self, command, revision, index):
-        alternative = 0
+        alternative = 0  # "apply:2" takes the second alternative of a spelling suggestion
         if command.startswith("apply:"):
-            # "apply:2" takes the second alternative of a spelling suggestion.
             command, _, number = command.partition(":")
             if number.isdigit():
                 alternative = int(number)
         if command == "dismiss":
             if revision == self.display_id:
-                self.reset()
+                if self.edits:
+                    # Closing a notice keeps the underlines and drops whatever it was waiting for.
+                    self.cancel()
+                    self.publish()
+                else:
+                    self.reset()
             return
         if command == "pause" and self.settings.enabled:
             self.paused = not self.paused
@@ -315,7 +353,6 @@ class Service:
             )
             return
         if command in ("check", "rewrite"):
-            self.reset()
             self.check(command)
             return
         if revision != self.display_id:
@@ -326,10 +363,12 @@ class Service:
             edit = self.edits.pop(index)
             self.ignored.append((edit.start, self.original(edit.start, edit.end)))
             self.ignored = self.ignored[-40:]
+            self.hint = min(index, max(len(self.edits) - 1, 0))
+            self.remember()
             self.publish("", bool(self.edits))
         elif command == "apply":
             edit = self.edits[index]
-            if alternative <= len(edit.options):
+            if 0 < alternative <= len(edit.options):
                 edit = replace(edit, replacement=edit.options[alternative - 1])
             try:
                 engine.apply(self.field(), self.snapshot, edit)
@@ -337,6 +376,8 @@ class Service:
                 self.reset()
                 self.publish(str(exc) if type(exc) is ValueError else engine.PARTIAL, True)
                 return
+            self.keep = engine.remaining(self.edits, index, lambda e: self.original(e.start, e.end), edit)
+            self.ignored = engine.shifted(self.ignored, edit)
             self.reset()
             self.later("read", 300, self.check)
 
@@ -382,7 +423,8 @@ class Service:
                     )
                 )
         key = self.revision, tuple(self.edits)
-        if self.display_key != key:
+        fresh = self.display_key != key
+        if fresh:
             self.display_id += 1
             self.display_key = key
         payload = json.dumps(
@@ -392,10 +434,15 @@ class Service:
                 items=items,
                 message=message,
                 opened=opened,
+                index=self.hint or 0,
+                # An open popup that carries a message is a notice, never a suggestion with Apply and Ignore.
+                notice=bool(opened and message),
                 paused=self.paused,
                 enabled=self.settings.enabled,
             )
         )
+        if fresh:
+            self.hint = None  # the position is sent once, with the revision it belongs to
         if payload != self.last_update:
             self.bus.emit_signal(self.shell, PATH, BUS, "Update", GLib.Variant("(s)", (payload,)))
             self.last_update = payload if items or message else None
