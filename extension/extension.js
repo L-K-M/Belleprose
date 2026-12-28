@@ -242,10 +242,26 @@ export default class Belleprose extends Extension {
             style_class: 'belleprose-sheet', reactive: true});
         const content = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL,
             style_class: 'belleprose-copy'});
+        if (item) {
+            const kinds = {spelling: 'Spelling', grammar: 'Grammar', model: 'Model', rewrite: 'Rewrite'};
+            const meta = new St.BoxLayout({style_class: 'belleprose-meta'});
+            meta.add_child(new St.Label({
+                text: kinds[item.kind] ?? 'Suggestion', x_expand: true,
+                style_class: 'belleprose-kind belleprose-kind-' + (kinds[item.kind] ? item.kind : 'model'),
+            }));
+            if (total > 1)
+                meta.add_child(new St.Label({text: `${this._index + 1} / ${total}`,
+                    style_class: 'belleprose-count'}));
+            content.add_child(meta);
+        }
         if (message)
             content.add_child(label(message, 'belleprose-reason'));
         if (item) {
-            content.add_child(label(item.old, 'belleprose-original'));
+            const original = label(item.old, 'belleprose-original');
+            const strike = new Pango.AttrList();
+            strike.insert(Pango.attr_strikethrough_new(true));
+            original.clutter_text.set_attributes(strike);
+            content.add_child(original);
             content.add_child(label(item.new, 'belleprose-proposal'));
             content.add_child(label(item.reason, 'belleprose-reason'));
         }

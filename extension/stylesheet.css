@@ -8,6 +8,18 @@
   box-shadow: 0 4px 14px rgba(0,0,0,0.32);
 }
 .belleprose-copy { spacing: 7px; }
+.belleprose-meta { spacing: 8px; }
+.belleprose-kind {
+  font-size: 0.8em;
+  font-weight: bold;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.belleprose-kind-spelling { background-color: rgba(211,55,67,0.28); color: #ff8a93; }
+.belleprose-kind-grammar { background-color: rgba(0,122,112,0.35); color: #6fe3d0; }
+.belleprose-kind-model { background-color: rgba(34,125,224,0.35); color: #9ecbff; }
+.belleprose-kind-rewrite { background-color: rgba(150,100,220,0.35); color: #d5b8ff; }
+.belleprose-count { color: #b9babd; font-size: 0.85em; }
 .belleprose-original { color: #d2d1d4; }
 .belleprose-proposal { color: #93e8c3; font-weight: bold; font-size: 1.1em; }
 .belleprose-reason { color: #e4e5e6; }
