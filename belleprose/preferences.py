@@ -11,7 +11,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GioUnix, GLib, Gtk
 
-from . import config, model
+from . import __version__, config, model
 from .config import LANGUAGES, LOCAL, PROVIDERS, STYLES
 from .keys import keyring
 from .model_picker import ModelPicker
@@ -141,6 +141,21 @@ class Preferences(Adw.ApplicationWindow):
         )
         shortcuts.connect("clicked", self.shortcuts)
         bar.pack_start(shortcuts)
+        menu_model = Gio.Menu()
+        menu_model.append("Keyboard shortcuts", "app.shortcuts")
+        menu_model.append("Reset to defaults", "app.reset")
+        about = Gio.Menu()
+        about.append("About Belleprose", "app.about")
+        menu_model.append_section(None, about)
+        for name, callback in (
+            ("shortcuts", lambda *_: self.shortcuts()),
+            ("reset", lambda *_: self.reset_defaults()),
+            ("about", lambda *_: self.about()),
+        ):
+            action = Gio.SimpleAction.new(name, None)
+            action.connect("activate", callback)
+            app.add_action(action)
+        bar.pack_end(Gtk.MenuButton(menu_model=menu_model, icon_name="open-menu-symbolic", tooltip_text="Menu"))
         self.toolbar = Adw.ToolbarView()
         self.toolbar.add_top_bar(bar)
         self.page = Adw.PreferencesPage()
@@ -164,7 +179,7 @@ class Preferences(Adw.ApplicationWindow):
         self.languages = {}
         self.setup_dictionaries(prefs.languages)
         self.guide = action(
-            "Review suggestions", self.shortcuts, subtitle="Click an underline or press Super + Alt + P."
+            "Keyboard shortcuts", self.shortcuts, subtitle="Click an underline or press Super + Alt + P."
         )
         group(self.page, "", self.enabled, self.spelling, self.grammar, self.guide)
 
@@ -316,10 +331,43 @@ class Preferences(Adw.ApplicationWindow):
             "",
             Adw.ActionRow(
                 title="Press Esc to close a suggestion.",
-                subtitle="Model shortcuts use your selection or the sentence at the cursor.",
+                subtitle="Model shortcuts use your selection or the sentence at the cursor. "
+                "Change the key bindings in GNOME Settings under Keyboard.",
             ),
         )
         self.show_dialog("Keyboard shortcuts", page)
+
+    def reset_defaults(self, *_):
+        defaults = config.Settings()
+        self.provider.set_selected(list(PROVIDERS).index(defaults.provider))
+        self.enabled.set_active(defaults.enabled)
+        self.grammar.set_active(defaults.grammar)
+        self.automatic.set_active(False)
+        self.consent.set_active(False)
+        self.forget.set_active(False)
+        self.key.set_text("")
+        self.url.set_text(defaults.url)
+        self.model.set_text("")
+        self.style.set_selected(list(STYLES).index(defaults.style))
+        self.exceptions.clear()
+        self.render_apps()
+        for code, row in self.languages.items():
+            row.set_active(code in defaults.languages)
+        self.update_summary()
+        self.modified()
+        self.warn("Defaults restored. Click Save to apply them.")
+
+    def about(self, *_):
+        dialog = Adw.AboutDialog(
+            application_name="Belleprose",
+            application_icon=config.APP_ID,
+            version=__version__,
+            developer_name="Belleprose developers",
+            website="https://github.com/L-K-M/Belleprose",
+            issue_url="https://github.com/L-K-M/Belleprose/issues",
+            copyright="Copyright © Belleprose developers",
+        )
+        dialog.present(self)
 
     def render_apps(self):
         for row in self.app_rows:
