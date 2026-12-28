@@ -146,6 +146,22 @@ _TYPOS = {
     "tomorow": "tomorrow",
     "becuase": "because",
     "comitted": "committed",
+    "beleif": "belief",
+    "calender": "calendar",
+    "collegue": "colleague",
+    "comming": "coming",
+    "existance": "existence",
+    "independant": "independent",
+    "occassion": "occasion",
+    "publically": "publicly",
+    "recieved": "received",
+    "refering": "referring",
+    "rythm": "rhythm",
+    "supercede": "supersede",
+    "tendancy": "tendency",
+    "truely": "truly",
+    "vaccuum": "vacuum",
+    "wich": "which",
 }
 
 

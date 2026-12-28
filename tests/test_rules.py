@@ -96,6 +96,30 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(corrected("I recieve mail"), "I receive mail")
         self.assertEqual(corrected("seperate rooms"), "separate rooms")
 
+    def test_more_common_typos(self):
+        for wrong, right in (
+            ("calender", "calendar"),
+            ("collegue", "colleague"),
+            ("comming", "coming"),
+            ("existance", "existence"),
+            ("independant", "independent"),
+            ("occassion", "occasion"),
+            ("publically", "publicly"),
+            ("recieved", "received"),
+            ("refering", "referring"),
+            ("rythm", "rhythm"),
+            ("supercede", "supersede"),
+            ("tendancy", "tendency"),
+            ("truely", "truly"),
+            ("vaccuum", "vacuum"),
+            ("wich", "which"),
+            ("beleif", "belief"),
+        ):
+            self.assertEqual(corrected(f"a {wrong} here"), f"a {right} here", wrong)
+        self.assertEqual(corrected("Wich one?"), "Which one?")
+        # "wich" inside "sandwich" must not match.
+        self.assertEqual(check("a sandwich please"), [])
+
     def test_edits_are_sorted_and_non_overlapping(self):
         text = "I has teh cat , and she have alot"
         edits = check(text)
