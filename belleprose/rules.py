@@ -26,6 +26,34 @@ def _case_like(source: str, target: str) -> str:
 
 
 # Regions where grammar edits are unsafe: links, e-mail, code, quotes, ids.
+_FENCE_START = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+
+
+def fenced_spans(text: str) -> list[tuple[int, int]]:
+    """Return Markdown fenced-code regions, including an unclosed trailing fence."""
+    spans = []
+    start = None
+    marker = ""
+    width = 0
+    position = 0
+    for line in text.splitlines(keepends=True):
+        body = line.rstrip("\r\n")
+        match = _FENCE_START.match(body)
+        if start is None:
+            if match:
+                start = position
+                marker = match[1][0]
+                width = len(match[1])
+        elif match and match[1][0] == marker and len(match[1]) >= width:
+            if not body[match.end() :].strip(" \t"):
+                spans.append((start, position + len(line)))
+                start = None
+        position += len(line)
+    if start is not None:
+        spans.append((start, len(text)))
+    return spans
+
+
 _PROTECTED = (
     re.compile(r"\b(?:https?://|www\.)\S+", re.I),
     re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"),
@@ -250,7 +278,7 @@ _RULES = (
 
 
 def protected_spans(text: str) -> list[tuple[int, int]]:
-    return [m.span() for pat in _PROTECTED for m in pat.finditer(text)]
+    return [m.span() for pat in _PROTECTED for m in pat.finditer(text)] + fenced_spans(text)
 
 
 def _overlaps(edit: Edit, spans: list[tuple[int, int]]) -> bool:

@@ -135,6 +135,18 @@ class RuleTests(unittest.TestCase):
         ):
             self.assertEqual(check(text), [], text)
 
+    def test_markdown_fenced_code_untouched(self):
+        for text in (
+            "```python\nI has teh code\n```",
+            "~~~\nI has teh code\n~~~",
+            "````\nI has teh code\n````",
+            "~~~\nI has teh code",
+        ):
+            self.assertEqual(check(text), [], text)
+
+        text = "pre\n~~~\nI has teh code\n~~~\nI has post"
+        self.assertEqual([(e.start, e.replacement) for e in check(text)], [(27, "I have")])
+
     def test_quoted_text_untouched(self):
         for text in (
             'He said "I has finished."',
