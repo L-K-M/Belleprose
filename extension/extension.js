@@ -133,7 +133,8 @@ export default class Belleprose extends Extension {
             this._draw();
             return;
         }
-        if (['ignore', 'apply'].includes(action) && (!this._open || !this._state?.items.length))
+        if (['ignore', 'apply', 'apply_all'].includes(action) &&
+            (!this._open || !this._state?.items.length))
             return;
         this._call('Action', '(sui)', [action, this._state?.revision ?? 0, this._index]);
     }
@@ -256,6 +257,8 @@ export default class Belleprose extends Extension {
         const row = new St.BoxLayout({style_class: 'belleprose-buttons'});
         if (item) {
             row.add_child(button('Apply', () => this._action('apply'), 'belleprose-accept'));
+            if (total > 1)
+                row.add_child(button('All', () => this._action('apply_all')));
             row.add_child(button('Ignore', () => this._action('ignore')));
             if (total > 1)
                 row.add_child(button('Next', () => this._action('review')));

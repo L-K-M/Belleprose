@@ -21,7 +21,7 @@ class FakeField:
         return self.focus
 
     def snapshot(self):
-        return replace(SNAP, text=self.value[42:], caret=self.caret)
+        return replace(SNAP, text=self.value[42:], caret=self.caret, total=len(self.value))
 
     def count(self):
         return len(self.value)
@@ -63,6 +63,27 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(field.value, original.replace("I has", "I have"))
         self.assertEqual(field.deletions, [(50, 55)])
         self.assertEqual(field.caret, 63)
+
+    def test_apply_all_rewrites_every_edit(self):
+        field = FakeField()
+        original = field.value
+        edits = [
+            Edit(66, 69, "Everything", "Wordier.", "spelling"),
+            Edit(50, 55, "I have", "Agreement.", "grammar"),
+        ]
+        self.assertEqual(engine.apply_all(field, SNAP, edits), 2)
+        expected = original.replace("I has", "I have").replace("All done", "Everything done")
+        self.assertEqual(field.value, expected)
+        self.assertEqual(field.deletions, [(50, 55), (67, 70)])
+
+    def test_apply_all_stale_touches_nothing(self):
+        field = FakeField()
+        for snap in [replace(SNAP, caret=60), replace(SNAP, text="stale")]:
+            with self.assertRaisesRegex(ValueError, "changed"):
+                engine.apply_all(field, snap, [CHANGE])
+        self.assertEqual(field.deletions, [])
+        self.assertEqual(field.snapshot(), SNAP)
+        self.assertEqual(engine.apply_all(FakeField(), SNAP, []), 0)
 
     def test_stale_or_changed_caret(self):
         field = FakeField()

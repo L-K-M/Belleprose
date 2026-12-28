@@ -158,3 +158,21 @@ def apply(field, snapshot, edit):
     elif caret >= b:
         caret += n - (b - a)
     field.move(caret)
+
+
+def apply_all(field, snapshot, edits):
+    """Apply non-overlapping edits left to right, re-verifying the field each time.
+
+    Each edit keeps the full insert-verify-delete-verify protection of
+    :func:`apply`; the running delta shifts the remaining offsets.
+    """
+    if field.snapshot() != snapshot:
+        raise ValueError(STALE)
+    applied = 0
+    delta = 0
+    for edit in sorted(edits, key=lambda e: e.start):
+        shifted = replace(edit, start=edit.start + delta, end=edit.end + delta)
+        apply(field, field.snapshot(), shifted)
+        delta += len(edit.replacement) - (edit.end - edit.start)
+        applied += 1
+    return applied

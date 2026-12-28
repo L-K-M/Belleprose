@@ -320,9 +320,12 @@ class Service:
             self.ignored.append((edit.start, self.original(edit.start, edit.end)))
             self.ignored = self.ignored[-40:]
             self.publish("", bool(self.edits))
-        elif command == "apply":
+        elif command in ("apply", "apply_all"):
             try:
-                engine.apply(self.field(), self.snapshot, self.edits[index])
+                if command == "apply":
+                    engine.apply(self.field(), self.snapshot, self.edits[index])
+                else:
+                    engine.apply_all(self.field(), self.snapshot, self.edits)
             except (GLib.Error, ValueError, RuntimeError) as exc:
                 self.reset()
                 self.publish(str(exc) if type(exc) is ValueError else engine.PARTIAL, True)
