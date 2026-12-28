@@ -61,6 +61,7 @@ class Service:
         self.shell = self.node = None
         self.window, self.pid, self.app = "", 0, ""
         self.settings = current_settings()
+        self.settings_mtime = self._settings_mtime()
         self.revision = 0
         self.display_id = 0
         self.display_key = None
@@ -330,8 +331,22 @@ class Service:
             self.reset()
             self.later("read", 300, self.check)
 
+    @staticmethod
+    def _settings_mtime():
+        try:
+            return config.PATH.stat().st_mtime_ns
+        except OSError:
+            return None
+
     def refresh(self):
-        prefs = current_settings()
+        # Only re-read the settings file when it actually changed; the 450 ms
+        # timer otherwise keeps the disk busy for the whole session.
+        mtime = self._settings_mtime()
+        if mtime != self.settings_mtime:
+            self.settings_mtime = mtime
+            prefs = current_settings()
+        else:
+            prefs = self.settings
         if prefs != self.settings:
             self.settings = prefs
             self.paused = False
