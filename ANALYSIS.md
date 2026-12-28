@@ -77,7 +77,7 @@ Entry numbers are stable references; numbers omitted below are covered by open P
   update payload, so #6 should build on it.
 - PR #26 `glm-5-4/spelling-suggestions` — Hunspell's suggestions are ranked and up to four
   alternatives are listed in the card (`Edit.options`, `Action("apply:n")`); "repor" now
-  offers "report" first. Related to #19 and #43.
+  offers "report" first. Contains PR #25: merge in that order. Related to #19 and #43.
 - PR #27 `glm-5-4/settings-window-polish` — primary menu with About (overlaps PR #13),
   "English grammar" subtitle, Escape as a shortcut row, keybinding summaries in the schema,
   the window closes while a sample request runs, and the exclude button names the typed
@@ -87,7 +87,8 @@ Entry numbers are stable references; numbers omitted below are covered by open P
 - PR #29 `glm-5-4/card-follows-shell-theme` — the card and badge use the Shell's
   `popup-menu-content` and `notification-button` classes and the accent colour, follow the
   light and dark Shell styles, hug their content, and close with an icon. Overlaps PR #4 and
-  the accent idea below; fixes #25. Builds on #26.
+  the accent idea below; fixes #25. Builds on #26, so merge it last. All seven branches
+  merge cleanly in any order into one tree: 90 tests pass on Fedora 44 with all of them.
 
 ## Performance
 
