@@ -30,8 +30,9 @@ approach. Items already in review are listed at the top so they are not duplicat
 - PR #10 `mistral-large-4/scope-selection-message` — a selection reaching past the
   ±1250-char read window now reports "Select a shorter passage" instead of the
   misleading 1,200-character limit
-- PR #11 `mistral-large-4/more-typos` — 16 more unambiguous misspellings in the offline
-  typo table (calender, collegue, wich, …)
+- PR #11 `mistral-large-4/more-typos` — 13 more unambiguous misspellings in the offline
+  typo table (collegue, wich, …); valid/variant words like "calender", "publically"
+  and "supercede" are deliberately excluded with negative tests
 - PR #12 `mistral-large-4/card-details` — kind chip (Spelling/Grammar/Model/Rewrite),
   "n / m" counter and struck-through original in the suggestion card; complements #23
 - PR #13 `mistral-large-4/preferences-menu-about` — hamburger menu with About dialog
