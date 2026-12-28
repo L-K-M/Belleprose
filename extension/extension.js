@@ -21,7 +21,8 @@ function label(text, style) {
 }
 
 function button(title, callback, style = '') {
-    const widget = new St.Button({label: title, style_class: 'belleprose-button ' + style,
+    const widget = new St.Button({label: title,
+        style_class: 'notification-button belleprose-button ' + style,
         accessible_name: title, can_focus: false, reactive: true});
     widget.connect('clicked', callback);
     return widget;
@@ -216,7 +217,8 @@ export default class Belleprose extends Extension {
         let card;
         if (this._open) {
             card = this._card(items[this._index], message, items.length);
-            card.width = Math.min(366 * scale, area.width - 16 * scale);
+            // As wide as its content, up to the usual card width and the work area.
+            card.style = 'max-width: ' + Math.min(366, (area.width - 16 * scale) / scale) + 'px;';
         } else {
             card = new St.Button({label: message ? '!' : String(items.length),
                 style_class: 'belleprose-badge', reactive: true, accessible_name: 'Review suggestions'});
@@ -245,8 +247,10 @@ export default class Belleprose extends Extension {
     }
 
     _card(item, message, total) {
+        // The Shell's own popover and notification-button styles keep the card in step with the
+        // system style, light or dark, and with the accent colour.
         const sheet = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL,
-            style_class: 'belleprose-sheet', reactive: true});
+            style_class: 'belleprose-sheet popup-menu-content', reactive: true});
         const content = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL,
             style_class: 'belleprose-copy'});
         if (message)
@@ -280,7 +284,13 @@ export default class Belleprose extends Extension {
                 this._close();
             }));
         }
-        row.add_child(button('Close', () => this._close()));
+        // Closing sits apart at the end of the row, as an icon, so the row holds only actions.
+        row.add_child(new Clutter.Actor({x_expand: true}));
+        const close = new St.Button({icon_name: 'window-close-symbolic',
+            style_class: 'notification-button belleprose-close', accessible_name: 'Close',
+            can_focus: false, reactive: true});
+        close.connect('clicked', () => this._close());
+        row.add_child(close);
         sheet.add_child(row);
         return sheet;
     }
