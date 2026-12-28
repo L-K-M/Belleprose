@@ -13,6 +13,15 @@ approach. Items already in review are listed at the top so they are not duplicat
 - PR #4 `mistral-5-nano/light-color-scheme` — suggestion card follows the system
   light/dark color scheme
 - Draft #1 `fix/combining-mark-edits` — preserve decomposed letters in local corrections
+- PR #5 `mistral-5-flash/always-ignored-words` — persistent "Always ignored words" list
+  (settings field + engine filter + preferences UI); covers the personal-dictionary half
+  of #7 below
+- PR #6 `mistral-5-flash/cache-keyring-lookups` — cache Secret Service lookups per
+  provider slot instead of spawning `secret-tool` on every model request
+- PR #7 `mistral-5-flash/prefs-shortcuts-row` — retitle the misleading "Review
+  suggestions" row to "Keyboard shortcuts" and drop the duplicate header-bar button
+- PR #8 `mistral-5-flash/underline-hit-area` — enlarge the 3 px underline click target
+  to 12 px while keeping the visible line identical
 
 ## Bugs and correctness
 
@@ -72,6 +81,61 @@ approach. Items already in review are listed at the top so they are not duplicat
 12. **Pause indicator** — while checking is paused (Super+Alt+B) only a transient message
     appears. Consider a small persistent "paused" badge.
 13. **Shortcut hints in the card** — small kbd hints near Apply/Ignore/Next.
+
+## Additional findings (mistral-5-flash review)
+
+Unique entries from a second, independent review pass. Entries that duplicate the
+numbers above are cross-referenced rather than repeated; nothing above was removed.
+
+14. **Orphaned API key on failed save** — `belleprose/preferences.py` `Preferences.run()`:
+    the new key is stored in the keyring *before* `config.save(prefs)`; if the save then
+    fails, the key remains for a provider that was never configured. Store after a
+    successful save, or clear the key on failure.
+15. **Uninitialized service state (minor)** — `belleprose/service.py`
+    `Service.__init__` never sets `self.message` / `self.opened`; every read is currently
+    dominated by an earlier assignment in `reset()`/`publish()`, but `refresh()` reads
+    them whenever edits are non-empty. Initialize both in `__init__` to remove the
+    call-ordering dependency.
+16. **Redundant empty publishes (trivial)** — `Service.publish()` sets
+    `last_update = None` for payloads without items or message, so identical empty
+    updates are re-emitted. Harmless; tidy-up only.
+17. **App picker builds every row up front** — `belleprose/preferences.py`
+    `choose_app()` creates an `Adw.ActionRow` (with icon) for every installed
+    application before the dialog opens; on systems with hundreds of apps the dialog can
+    hitch. Populate lazily or cap the initial list. (Performance.)
+18. **Model picker ignores text scaling (minor)** — `belleprose/model_picker.py` uses
+    fixed pixel sizes (260 px wide popover, 230 px max list height) that do not follow
+    the GTK text-scaling factor.
+19. **"Never" button on the suggestion card** — follow-up to PR #5: add the displayed
+    word to the always-ignored list without opening settings. Needs a service action
+    that writes `settings.json` (a new write path; an open preferences window could
+    clobber the change on its next Save) plus an extension button.
+20. **"Check whole field" action** — model checks are limited to the selection or the
+    sentence at the caret (≤ 1,200 characters); a deliberate, chunked whole-field check
+    would help long documents.
+21. **Quick "Exclude this app" from the popup** — one click on the card to add the
+    current app to Excluded apps.
+22. **Built-in demo field in the preferences window** — let users experience suggestions
+    without switching apps; requires bypassing the self-exclusion in
+    `Settings.allows()` for that one field.
+23. **Character-level diff in the card** — highlight what changed between the original
+    and the proposal instead of stacking two plain texts; especially useful for
+    rewrites.
+24. **Considered and deferred: an mtime cache for `config.load()`** — the service
+    re-reads and re-validates `settings.json` on every poll and field access, but the
+    gain is sub-millisecond and settings freshness is privacy-relevant (consent
+    revocation must propagate immediately). The `GFileMonitor` approach in #3 is the
+    better fix; a plain cache adds risk where the payoff is small.
+
+### Checked and cleared (do not report as bugs)
+
+- `preferences.py` `extension_status()` uses `.unpack()[0]` on the `GetExtensionInfo`
+  reply. Verified against the GNOME Shell 49 introspection XML
+  (`data/dbus-interfaces/org.gnome.Shell.Extensions.xml`): the method has a single
+  `a{sv}` out-arg, so `[0]` is the info dict and `state` (1 = ACTIVE) is present.
+- The AT-SPI apply path (`engine.apply()`) inserts before deleting and verifies
+  intermediate contents; stale-revision checks guard every D-Bus action; method calls
+  are restricted to the Shell bus owner.
 
 ## Invariants to preserve (reviewed and currently solid)
 
