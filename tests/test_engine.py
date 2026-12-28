@@ -46,6 +46,15 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(replace(SNAP, selection=(52, 55)).scope(), (52, "has"))
         self.assertEqual(engine.local(SNAP, Settings(), ())[0].start, 50)
 
+    def test_caret_at_sentence_start_uses_following_sentence(self):
+        text = "One. Two."
+        self.assertEqual(engine.Snapshot(text, 0, len(text), 5).scope(), (5, "Two."))
+        self.assertEqual(engine.Snapshot(text, 0, len(text), 4).scope(), (0, "One."))
+        trailing = "One. "
+        self.assertEqual(
+            engine.Snapshot(trailing, 0, len(trailing), len(trailing)).scope(), (0, "One.")
+        )
+
     def test_reject_partial_and_long_selections(self):
         for snap in [
             replace(SNAP, caret=43),

@@ -32,7 +32,10 @@ class Snapshot:
             cursor = self.caret - self.offset
             start, end = 0, len(self.text)
             for boundary in BOUNDARY.finditer(self.text):
-                if boundary.end() <= cursor and self.text[boundary.end() : cursor].strip():
+                at_next_sentence = boundary.end() == cursor and bool(self.text[cursor:].strip())
+                if boundary.end() <= cursor and (
+                    self.text[boundary.end() : cursor].strip() or at_next_sentence
+                ):
                     start = boundary.end()
                 elif boundary.start() >= cursor or boundary.end() >= cursor:
                     end = boundary.start()
