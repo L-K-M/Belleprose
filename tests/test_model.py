@@ -181,6 +181,21 @@ class ProviderTests(unittest.TestCase):
             self.assertEqual(model.check(s, "Hello", cancelled=lambda: True), [])
             cls.return_value.request.assert_not_called()
 
+    def test_timeout_and_refused_connection_are_told_apart(self):
+        with patch("http.client.HTTPConnection") as cls:
+            connection = cls.return_value
+            settings = provider("llama")
+            catalog = replace(config.Settings(provider="llama", url=config.PROVIDERS["llama"][1]))
+            connection.getresponse.side_effect = TimeoutError("timed out")
+            with self.assertRaisesRegex(ValueError, "did not answer for 25 seconds"):
+                model.check(settings, "I has")
+            with self.assertRaisesRegex(ValueError, "did not answer for 10 seconds"):
+                model.list_models(catalog)
+            connection.getresponse.side_effect = None
+            connection.request.side_effect = ConnectionRefusedError("refused")
+            with self.assertRaisesRegex(ValueError, "Couldn’t reach the provider"):
+                model.check(settings, "I has")
+
     def test_real_http_post_no_redirect(self):
         seen = []
 
