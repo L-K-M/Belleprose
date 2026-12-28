@@ -81,6 +81,27 @@ class RuleTests(unittest.TestCase):
         ):
             self.assertEqual(check(text), [], text)
 
+    def test_a_an_sound_based_exceptions(self):
+        # /j/- and /w/-onset words take "a", whatever their first letter.
+        for text in (
+            "a eucalyptus tree",
+            "a ewe",
+            "a eulogize speech",
+            "a euphony",
+            "a unity of purpose",
+            "a unicycle",
+            "a unison",
+            "a unitard",
+        ):
+            self.assertEqual(check(text), [], text)
+        self.assertEqual(corrected("an eucalyptus tree"), "a eucalyptus tree")
+        self.assertEqual(corrected("An unity of purpose"), "A unity of purpose")
+        # Silent-h words take "an".
+        for text in ("an honorary degree", "an hourly update"):
+            self.assertEqual(check(text), [], text)
+        self.assertEqual(corrected("a honorary degree"), "an honorary degree")
+        self.assertEqual(corrected("A hourly update"), "An hourly update")
+
     def test_misused_phrases(self):
         self.assertEqual(corrected("could of gone"), "could have gone")
         self.assertEqual(corrected("alot of work"), "a lot of work")

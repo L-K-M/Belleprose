@@ -79,14 +79,29 @@ _CONTRACTION_RE = re.compile(
 _DOUBLED_OK = {"had", "that", "very", "really", "no", "yes", "ha", "bye", "mm", "so"}
 
 # a/an is decided by sound; these lists cover the common letter/sound clashes.
-_NEEDS_AN = {"hour", "honest", "honestly", "honor", "honour", "heir", "heiress", "herb"}
+_NEEDS_AN = {
+    "hour",
+    "hourly",
+    "honest",
+    "honestly",
+    "honor",
+    "honorary",
+    "honour",
+    "heir",
+    "heiress",
+    "herb",
+}
 _NEEDS_A = {
     "university",
     "unicorn",
     "union",
     "unique",
+    "unicycle",
+    "unison",
     "unit",
+    "unitard",
     "united",
+    "unity",
     "universal",
     "universe",
     "user",
@@ -95,8 +110,12 @@ _NEEDS_A = {
     "utility",
     "utensil",
     "european",
+    "eucalyptus",
+    "ewe",
     "eulogy",
+    "eulogize",
     "euphemism",
+    "euphony",
     "one",
     "once",
     "ukulele",
