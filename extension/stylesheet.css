@@ -8,6 +8,7 @@
   box-shadow: 0 4px 14px rgba(0,0,0,0.32);
 }
 .belleprose-copy { spacing: 7px; }
+.belleprose-kind { color: #abadb0; font-size: 0.85em; font-weight: bold; }
 .belleprose-original { color: #d2d1d4; }
 .belleprose-proposal { color: #93e8c3; font-weight: bold; font-size: 1.1em; }
 .belleprose-reason { color: #e4e5e6; }
@@ -25,6 +26,8 @@
 .belleprose-accept:hover { background-color: #198461; }
 .belleprose-badge { padding: 5px 9px; background-color: #12644e; }
 .belleprose-badge:hover { background-color: #187858; }
+.belleprose-hit { background-color: transparent; }
 .belleprose-line { border-radius: 1px; background-color: #007a70; }
 .belleprose-spell { background-color: #d33743; }
-.belleprose-line:hover, .belleprose-selected { background-color: #227de0; }
+.belleprose-hit:hover .belleprose-line,
+.belleprose-hit-selected .belleprose-line { background-color: #227de0; }

@@ -11,6 +11,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 const BUS = 'ch.lkmc.Belleprose.Service';
 const PATH = '/ch/lkmc/Belleprose';
 const actions = ['review', 'apply', 'ignore', 'check', 'rewrite', 'pause'];
+const kinds = {spelling: 'Spelling', grammar: 'Grammar', model: 'Model', rewrite: 'Rewrite'};
 
 function label(text, style) {
     const widget = new St.Label({text, style_class: style, x_expand: true});
@@ -192,16 +193,31 @@ export default class Belleprose extends Extension {
             if (dx < 0 || dy < 0 || dx + width > frame.width || dy + height > frame.height ||
                 x < area.x || y < area.y || x + width > area.x + area.width || y > area.y + area.height)
                 return;
-            const style = ['belleprose-line', item.kind === 'spelling' ? 'belleprose-spell' : '',
-                this._open && i === this._index ? 'belleprose-selected' : ''].join(' ');
-            const line = new St.Button({width: Math.max(width, 5), height: 3 * scale,
-                style_class: style, reactive: true, accessible_name: 'Review ' + item.old});
+            const lineHeight = 3 * scale;
+            const hitHeight = 11 * scale;
+            const visual = new St.Widget({
+                width: Math.max(width, 5),
+                height: lineHeight,
+                style_class: item.kind === 'spelling' ? 'belleprose-line belleprose-spell' : 'belleprose-line',
+                x_align: Clutter.ActorAlign.CENTER,
+                y_align: Clutter.ActorAlign.CENTER,
+            });
+            const hitStyle = 'belleprose-hit' +
+                (this._open && i === this._index ? ' belleprose-hit-selected' : '');
+            const line = new St.Button({
+                child: visual,
+                width: Math.max(width, 12 * scale),
+                height: hitHeight,
+                style_class: hitStyle,
+                reactive: true,
+                accessible_name: 'Review ' + item.old,
+            });
             line.connect('clicked', () => {
                 this._index = i;
                 this._open = true;
                 this._draw();
             });
-            this._place(line, x, y);
+            this._place(line, x, y - (hitHeight - lineHeight) / 2);
             if (i === this._index)
                 anchor = {x, y, height};
             count++;
@@ -217,8 +233,10 @@ export default class Belleprose extends Extension {
             card = this._card(items[this._index], message, items.length);
             card.width = Math.min(366 * scale, area.width - 16 * scale);
         } else {
+            const accessibleName = message ? 'Belleprose message' : items.length === 1
+                ? 'Review 1 suggestion' : `Review ${items.length} suggestions`;
             card = new St.Button({label: message ? '!' : String(items.length),
-                style_class: 'belleprose-badge', reactive: true, accessible_name: 'Review suggestions'});
+                style_class: 'belleprose-badge', reactive: true, accessible_name: accessibleName});
             card.connect('clicked', () => this._action('review'));
         }
         this._place(card, 0, 0);
@@ -245,6 +263,7 @@ export default class Belleprose extends Extension {
         if (message)
             content.add_child(label(message, 'belleprose-reason'));
         if (item) {
+            content.add_child(label(kinds[item.kind] ?? 'Suggestion', 'belleprose-kind'));
             content.add_child(label(item.old, 'belleprose-original'));
             content.add_child(label(item.new, 'belleprose-proposal'));
             content.add_child(label(item.reason, 'belleprose-reason'));
