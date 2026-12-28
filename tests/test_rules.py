@@ -115,7 +115,7 @@ class RuleTests(unittest.TestCase):
             ("wich", "which"),
             ("beleif", "belief"),
         ):
-            self.assertEqual(corrected(f"a {wrong} here"), f"a {right} here", wrong)
+            self.assertEqual(corrected(f"the {wrong} here"), f"the {right} here", wrong)
         self.assertEqual(corrected("Wich one?"), "Which one?")
         # "wich" inside "sandwich" must not match.
         self.assertEqual(check("a sandwich please"), [])
