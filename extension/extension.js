@@ -36,6 +36,7 @@ export default class Belleprose extends Extension {
         this._index = 0;
         this._timer = 0;
         this._sequence = 0;
+        this._noticeOnly = false;
         this._signals = [
             [global.display, 'notify::focus-window', () => this._focus()],
             [Main.overview, 'showing', () => this._focus(true)],
@@ -63,10 +64,18 @@ export default class Belleprose extends Extension {
                 if (!this._window || state.window !== this._token)
                     return;
                 if (state.revision !== this._state?.revision) {
-                    this._index = 0;
+                    // After Ignore the service says where to continue.
+                    this._index = state.index ?? 0;
                     this._open = state.opened;
+                    // A message without a model result is a notice: never mix it with Apply and Ignore.
+                    this._noticeOnly = !state.items.length || state.notice === true;
                 } else if (state.message !== this._state.message) {
-                    this._open = state.opened;
+                    if (state.message) {
+                        this._open = state.opened;
+                        this._noticeOnly = state.notice === true || !state.items.length;
+                    } else {
+                        this._noticeOnly = false;
+                    }
                 }
                 this._state = state;
                 this._index = Math.min(this._index, Math.max(0, state.items.length - 1));
@@ -128,7 +137,10 @@ export default class Belleprose extends Extension {
                 }
                 return;
             }
-            this._index = this._open ? (this._index + 1) % this._state.items.length : 0;
+            // A badge that shows "!" leads to the message, not to the first suggestion.
+            const notice = !this._open && !!this._state.message;
+            this._index = this._open && !this._noticeOnly ? (this._index + 1) % this._state.items.length : 0;
+            this._noticeOnly = notice;
             this._open = true;
             this._draw();
             return;
@@ -143,6 +155,13 @@ export default class Belleprose extends Extension {
         this._open = false;
         if (this._state?.message) {
             this._action('dismiss');
+            if (this._state.items.length) {
+                // The underlines stay; the service confirms with the same items and no message.
+                this._noticeOnly = false;
+                this._state = {...this._state, message: ''};
+                this._draw();
+                return;
+            }
             this._clear();
         } else {
             this._draw();
@@ -162,6 +181,7 @@ export default class Belleprose extends Extension {
         this._removeActors();
         this._state = null;
         this._open = false;
+        this._noticeOnly = false;
         this._index = 0;
     }
 
@@ -194,7 +214,7 @@ export default class Belleprose extends Extension {
                 x < area.x || y < area.y || x + width > area.x + area.width || y > area.y + area.height)
                 return;
             const style = ['belleprose-line', item.kind === 'spelling' ? 'belleprose-spell' : '',
-                this._open && i === this._index ? 'belleprose-selected' : ''].join(' ');
+                this._open && !this._noticeOnly && i === this._index ? 'belleprose-selected' : ''].join(' ');
             const line = new St.Button({width: Math.max(width, 5), height: 3 * scale,
                 style_class: style, reactive: true, accessible_name: 'Review ' + item.old});
             line.connect('clicked', () => {
@@ -203,7 +223,7 @@ export default class Belleprose extends Extension {
                 this._draw();
             });
             this._place(line, x, y);
-            if (i === this._index)
+            if (!this._noticeOnly && i === this._index)
                 anchor = {x, y, height};
             count++;
         });
@@ -215,7 +235,7 @@ export default class Belleprose extends Extension {
         const y = anchor?.y ?? Math.max(frame.y, area.y) + 44 * scale;
         let card;
         if (this._open) {
-            card = this._card(items[this._index], message, items.length);
+            card = this._card(this._noticeOnly ? null : items[this._index], message, items.length);
             card.width = Math.min(366 * scale, area.width - 16 * scale);
         } else {
             card = new St.Button({label: message ? '!' : String(items.length),
@@ -235,7 +255,7 @@ export default class Belleprose extends Extension {
             ? y - (anchor?.height ?? 0) - height - 6 * scale : y + 7 * scale;
         card.set_position(Math.round(Math.max(area.x + 8, Math.min(x, right - width))),
             Math.round(Math.max(area.y + 8, Math.min(top, bottom - height))));
-        if (message && !message.endsWith('…') && this._open && !items.length) {
+        if (message && !message.endsWith('…') && this._open && (!items.length || this._noticeOnly)) {
             this._timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 5500, () => {
                 this._timer = 0;
                 this._close();
