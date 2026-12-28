@@ -89,6 +89,40 @@ class DictionaryEngineTests(unittest.TestCase):
     def test_empty_dictionary_tuple_disables_spelling(self):
         self.assertEqual(spelling("zzz qqq", Settings(grammar=False), ()), [])
 
+    def test_suggestions_are_ranked_and_offered_as_alternatives(self):
+        dictionary = FakeDictionary(
+            {"in", "fact", "the"},
+            {
+                "repor": ["roper", "repo", "report", "repos", "rep or", "rep-or", "repo r"],
+                "teh": ["eh", "tech", "the"],
+                "infact": ["infarct", "in fact", "inf act", "in-fact"],
+                "hous": ["house"],
+            },
+        )
+        text = "repor teh infact hous"
+        edits = spelling(text, Settings(grammar=False), (dictionary,))
+        # "report" leads over Hunspell's first choice "roper"; a swapped typing slip leads too;
+        # "in fact" survives while "inf act", hyphens and fragments are gone.
+        self.assertEqual(
+            [(e.replacement, e.options) for e in edits],
+            [
+                ("report", ("repo", "repos", "roper")),
+                ("the", ("tech", "eh")),
+                ("infarct", ("in fact",)),
+                ("house", ()),
+            ],
+        )
+
+    def test_accented_word_offers_the_plain_spelling_first(self):
+        dictionary = FakeDictionary(suggestions={"naïve": ["nave", "naive"]})
+        self.assertEqual(spelling("naïve", Settings(grammar=False), (dictionary,))[0].replacement, "naive")
+
+    def test_far_fetched_suggestion_is_not_offered(self):
+        dictionary = FakeDictionary(suggestions={"kubernetes": ["Rubbernecks"], "langsung": ["language"]})
+        self.assertEqual(spelling("kubernetes", Settings(grammar=False), (dictionary,)), [])
+        kept = spelling("langsung", Settings(grammar=False), (dictionary,))
+        self.assertEqual([e.replacement for e in kept], ["language"])
+
     def test_protected_spans_are_skipped(self):
         dictionary = FakeDictionary(suggestions={"teh": ["the"]})
         edits = spelling("teh `teh`", Settings(grammar=False), (dictionary,))

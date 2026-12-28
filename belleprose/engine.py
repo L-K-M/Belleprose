@@ -2,8 +2,8 @@
 
 import re
 import time
+import unicodedata
 from dataclasses import dataclass, replace
-from difflib import SequenceMatcher
 
 from . import rules
 from .model import LIMIT
@@ -61,18 +61,104 @@ def merge(primary, others):
     return sorted(result, key=lambda e: e.start)
 
 
-def suggestion(word, dictionaries):
+def distance(a, b):
+    """Damerau–Levenshtein distance: insertions, deletions, substitutions and neighbouring swaps."""
+    previous2 = previous = None
+    previous = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        current = [i]
+        for j, cb in enumerate(b, 1):
+            current.append(min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (ca != cb)))
+            if i > 1 and j > 1 and ca == b[j - 2] and a[i - 2] == cb:
+                current[j] = min(current[j], previous2[j - 2] + 1)
+        previous2, previous = previous, current
+    return previous[-1]
+
+
+def swapped(a, b):
+    """True when b is a with two neighbouring letters exchanged: the classic typing slip."""
+    if len(a) != len(b):
+        return False
+    wrong = [i for i, (x, y) in enumerate(zip(a, b)) if x != y]
+    return (
+        len(wrong) == 2
+        and wrong[1] == wrong[0] + 1
+        and a[wrong[0]] == b[wrong[1]]
+        and a[wrong[1]] == b[wrong[0]]
+    )
+
+
+# A misspelling that ran two words together starts with a short everyday word: "infact", "alot".
+_LEADS = frozenset(
+    """a an the in on at of to by as is it be for from with and or but not no so up out off due per can
+    do go me my we he she they you i may might shall will would could should has have had was were are
+    thank good well how what when where who why yes please let us our your their its all any some
+    more most much many such than then too very just also even still yet now here there one two""".split()
+)
+
+
+def plain(word):
+    return "".join(c for c in unicodedata.normalize("NFKD", word) if not unicodedata.combining(c))
+
+
+def ranked(word, choices, known, limit=5):
+    """Order dictionary suggestions and keep the five worth offering.
+
+    Hunspell's own order is the base. Two kinds of suggestion move to the front: the word with its
+    accents removed and the word with two neighbouring letters swapped. Then the rest by edit
+    distance and by the start and end they share with the word. Hyphenated variants, far-fetched
+    words and split-ups such as "repo r" or "writ en" are dropped. Two words are kept when the first
+    is an everyday word: "in fact", "a lot", "due to".
+    """
+    low = word.casefold()
+    seen = set()
+    unique = []
+
+    def split_ok(choice):
+        parts = choice.lower().split()
+        return (
+            len(parts) == 2
+            and parts[0] in _LEADS
+            and known(parts[0])
+            and known(parts[1])
+            and (len(parts[1]) >= 3 or parts[1] in _LEADS)
+        )
+
+    def key(item):
+        index, choice = item
+        other = choice.casefold()
+        first = 0 if other == plain(low) or swapped(low, other) else 1
+        start = 0
+        while start < min(len(low), len(other)) and low[start] == other[start]:
+            start += 1
+        end = 0
+        while end < min(len(low), len(other)) - start and low[-1 - end] == other[-1 - end]:
+            end += 1
+        return (first, distance(low, other), -(start + end), index)
+
+    for index, choice in enumerate(choices):
+        other = choice.casefold()
+        if other == low or other in seen or "-" in choice:
+            continue
+        if " " in choice and not split_ok(choice):
+            continue
+        seen.add(other)
+        unique.append((index, choice))
+    far = 2 if len(low) <= 6 else 3
+    scored = sorted((key(item), item[1]) for item in unique)
+    return [choice for (_, edits, _, _), choice in scored if edits <= far][:limit]
+
+
+def suggestions(word, dictionaries):
+    """Up to five replacements for a misspelled word, best first."""
     if any(dictionary.check(word) for dictionary in dictionaries):
-        return None
-    # Preserve each dictionary's ranking, comparing only its first choice.
-    choices = [items[0] for dictionary in dictionaries if (items := dictionary.suggest(word))]
-    if len(choices) < 2:
-        return choices[0] if choices else None
+        return []
+    choices = [choice for dictionary in dictionaries for choice in dictionary.suggest(word)]
 
-    def similarity(choice):
-        return SequenceMatcher(None, word.casefold(), choice.casefold()).ratio()
+    def known(part):
+        return any(dictionary.check(part) for dictionary in dictionaries)
 
-    return max(choices, key=similarity)
+    return ranked(word, choices, known)
 
 
 def local(snapshot, settings, dictionaries):
@@ -97,9 +183,10 @@ def local(snapshot, settings, dictionaries):
                 continue
             if any(a < m.end() and m.start() < b for a, b in protected):
                 continue
-            choice = suggestion(word, dictionaries)
-            if choice:
-                spelling.append(Edit(*m.span(), choice, "Check the spelling.", "spelling"))
+            options = suggestions(word, dictionaries)
+            if options:
+                edit = Edit(*m.span(), options[0], "Check the spelling.", "spelling", tuple(options[1:]))
+                spelling.append(edit)
             if len(spelling) == 12:
                 break
     return [

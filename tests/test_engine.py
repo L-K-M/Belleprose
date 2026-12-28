@@ -127,6 +127,15 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(field.value, "." * 42 + TEXT.replace("I has", "I have"))
         self.assertEqual(field.deletions, [(50, 55)])
 
+    def test_typing_slips_and_accents_are_recognised(self):
+        self.assertTrue(engine.swapped("teh", "the"))
+        self.assertTrue(engine.swapped("recieve", "receive"))
+        self.assertFalse(engine.swapped("helo", "hole"))  # not neighbouring letters
+        self.assertFalse(engine.swapped("teh", "tech"))
+        self.assertEqual([engine.distance("teh", "the"), engine.distance("repor", "roper")], [1, 2])
+        self.assertEqual(engine.plain("naïve"), "naive")
+        self.assertEqual(engine.plain("nai\u0308ve"), "naive")
+
     def test_merge_dictionary(self):
         class Lexicon:
             def check(self, word):

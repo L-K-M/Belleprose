@@ -3,6 +3,7 @@
 import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from functools import lru_cache
 
 from gi.repository import Gio, GLib
@@ -284,6 +285,12 @@ class Service:
         self.publish("No changes suggested." if manual and not edits else "", manual)
 
     def action(self, command, revision, index):
+        alternative = 0
+        if command.startswith("apply:"):
+            # "apply:2" takes the second alternative of a spelling suggestion.
+            command, _, number = command.partition(":")
+            if number.isdigit():
+                alternative = int(number)
         if command == "dismiss":
             if revision == self.display_id:
                 self.reset()
@@ -321,8 +328,11 @@ class Service:
             self.ignored = self.ignored[-40:]
             self.publish("", bool(self.edits))
         elif command == "apply":
+            edit = self.edits[index]
+            if alternative <= len(edit.options):
+                edit = replace(edit, replacement=edit.options[alternative - 1])
             try:
-                engine.apply(self.field(), self.snapshot, self.edits[index])
+                engine.apply(self.field(), self.snapshot, edit)
             except (GLib.Error, ValueError, RuntimeError) as exc:
                 self.reset()
                 self.publish(str(exc) if type(exc) is ValueError else engine.PARTIAL, True)
@@ -368,6 +378,7 @@ class Service:
                         reason=e.reason,
                         kind=e.kind,
                         rect=field.rect(e),
+                        options=list(e.options),
                     )
                 )
         key = self.revision, tuple(self.edits)
