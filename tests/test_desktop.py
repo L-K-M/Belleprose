@@ -1,8 +1,11 @@
 """AT-SPI policy and asynchronous result tests. Run with Fedora's python3-gobject."""
 
+import tempfile
 import threading
 import unittest
 from concurrent.futures import Future
+from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -19,6 +22,22 @@ except (ImportError, ValueError):
 
 @unittest.skipIf(A is None, "requires AT-SPI introspection")
 class DesktopTests(unittest.TestCase):
+    def test_current_settings_cache_follows_file_replacement(self):
+        from belleprose import config, service
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(config, "PATH", Path(tmp) / "settings.json"),
+        ):
+            missing = service.current_settings()
+            self.assertIs(missing, service.current_settings())
+            config.save(replace(Settings(), enabled=True))
+            enabled = service.current_settings()
+            self.assertIs(enabled, service.current_settings())
+            self.assertTrue(enabled.enabled)
+            config.PATH.write_text("not json")
+            self.assertEqual(service.current_settings(), Settings())
+
     def test_missing_dictionary_does_not_disable_other_languages(self):
         from belleprose import service
 

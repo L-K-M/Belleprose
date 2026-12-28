@@ -48,11 +48,32 @@ def dictionaries(languages):
     return tuple(available)
 
 
+_SETTINGS_LOCK = threading.Lock()
+_SETTINGS_CACHE = {}
+
+
 def current_settings():
     try:
-        return config.load()
-    except ValueError:
-        return config.Settings()
+        stat = config.PATH.stat()
+        key = (
+            str(config.PATH),
+            stat.st_dev,
+            stat.st_ino,
+            stat.st_mtime_ns,
+            stat.st_size,
+        )
+    except OSError:
+        key = (str(config.PATH), None)
+    with _SETTINGS_LOCK:
+        if _SETTINGS_CACHE.get("key") == key:
+            return _SETTINGS_CACHE["settings"]
+        try:
+            settings = config.load()
+        except ValueError:
+            settings = config.Settings()
+        _SETTINGS_CACHE["key"] = key
+        _SETTINGS_CACHE["settings"] = settings
+        return settings
 
 
 class Service:
