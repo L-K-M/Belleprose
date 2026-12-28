@@ -85,6 +85,42 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(field.snapshot(), SNAP)
         self.assertEqual(engine.apply_all(FakeField(), SNAP, []), 0)
 
+    def test_apply_all_rejects_overlaps_before_changing_anything(self):
+        field = FakeField()
+        edits = [
+            CHANGE,
+            Edit(53, 60, "x", "Overlap.", "grammar"),
+        ]
+        with self.assertRaisesRegex(ValueError, "overlap"):
+            engine.apply_all(field, SNAP, edits)
+        self.assertEqual(field.deletions, [])
+        self.assertEqual(field.snapshot(), SNAP)
+
+    def test_apply_all_stops_on_external_change_between_edits(self):
+        class TamperingField(FakeField):
+            tampered = False
+
+            def move(self, pos):
+                super().move(pos)
+                if not self.tampered:
+                    # An external, same-length edit lands after the first apply
+                    # already verified the field, before the second one starts.
+                    self.tampered = True
+                    i = self.value.rindex("!")
+                    self.value = self.value[:i] + "?" + self.value[i + 1 :]
+
+        field = TamperingField()
+        edits = [
+            CHANGE,
+            Edit(66, 69, "Everything", "Wordier.", "spelling"),
+        ]
+        with self.assertRaisesRegex(ValueError, "changed"):
+            engine.apply_all(field, SNAP, edits)
+        # Only the first, fully verified edit landed; the second was rejected.
+        self.assertEqual(field.deletions, [(50, 55)])
+        self.assertNotIn("Everything", field.value)
+        self.assertTrue(field.value.endswith("?"))
+
     def test_stale_or_changed_caret(self):
         field = FakeField()
         for snap in [

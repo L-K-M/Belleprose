@@ -258,7 +258,7 @@ export default class Belleprose extends Extension {
         if (item) {
             row.add_child(button('Apply', () => this._action('apply'), 'belleprose-accept'));
             if (total > 1)
-                row.add_child(button('All', () => this._action('apply_all')));
+                row.add_child(button('Apply all', () => this._action('apply_all')));
             row.add_child(button('Ignore', () => this._action('ignore')));
             if (total > 1)
                 row.add_child(button('Next', () => this._action('review')));

@@ -161,18 +161,34 @@ def apply(field, snapshot, edit):
 
 
 def apply_all(field, snapshot, edits):
-    """Apply non-overlapping edits left to right, re-verifying the field each time.
+    """Apply edits left to right, verifying the field before every step.
 
-    Each edit keeps the full insert-verify-delete-verify protection of
-    :func:`apply`; the running delta shifts the remaining offsets.
+    Overlaps are rejected before anything changes. Before each edit the field's
+    current window must equal the original text plus the already applied edits;
+    any divergence — even a same-length external change between edits — stops
+    the run with :data:`STALE` before that edit touches the field. Each applied
+    edit still goes through the full insert-verify-delete-verify path of
+    :func:`apply`.
     """
     if field.snapshot() != snapshot:
         raise ValueError(STALE)
-    applied = 0
+    ordered = sorted(edits, key=lambda e: e.start)
+    for earlier, later in zip(ordered, ordered[1:]):
+        if later.start < earlier.end:
+            raise ValueError("The suggestions overlap. Apply them one by one.")
+    base = snapshot.offset
+    expected = snapshot.text
     delta = 0
-    for edit in sorted(edits, key=lambda e: e.start):
-        shifted = replace(edit, start=edit.start + delta, end=edit.end + delta)
-        apply(field, field.snapshot(), shifted)
+    applied = 0
+    for edit in ordered:
+        start, end = edit.start + delta - base, edit.end + delta - base
+        if not (0 <= start < end <= len(expected)):
+            raise ValueError(STALE)
+        now = field.snapshot()
+        if now.offset != base or now.text != expected:
+            raise ValueError(STALE)
+        apply(field, now, replace(edit, start=edit.start + delta, end=edit.end + delta))
+        expected = expected[:start] + edit.replacement + expected[end:]
         delta += len(edit.replacement) - (edit.end - edit.start)
         applied += 1
     return applied
