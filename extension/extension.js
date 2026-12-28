@@ -12,26 +12,13 @@ const BUS = 'ch.lkmc.Belleprose.Service';
 const PATH = '/ch/lkmc/Belleprose';
 const actions = ['review', 'apply', 'ignore', 'check', 'rewrite', 'pause'];
 
-function label(text, style) {
-    const widget = new St.Label({text, style_class: style, x_expand: true});
-    widget.clutter_text.line_wrap = true;
-    widget.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
-    widget.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
-    return widget;
-}
-
-function button(title, callback, style = '') {
-    const widget = new St.Button({label: title, style_class: 'belleprose-button ' + style,
-        accessible_name: title, can_focus: false, reactive: true});
-    widget.connect('clicked', callback);
-    return widget;
-}
-
 export default class Belleprose extends Extension {
     enable() {
         this._actors = [];
         this._handles = [];
         this._keys = this.getSettings();
+        this._interface = Gio.Settings.new('org.gnome.desktop.interface');
+        this._dark = this._interface.get_string('color-scheme') === 'prefer-dark';
         this._alive = true;
         this._index = 0;
         this._timer = 0;
@@ -41,6 +28,10 @@ export default class Belleprose extends Extension {
             [Main.overview, 'showing', () => this._focus(true)],
             [Main.overview, 'hidden', () => this._focus()],
             [Main.sessionMode, 'updated', () => this._focus()],
+            [this._interface, 'changed::color-scheme', () => {
+                this._dark = this._interface.get_string('color-scheme') === 'prefer-dark';
+                this._draw();
+            }],
             [global.stage, 'captured-event', (_stage, event) => {
                 if (this._open && event.type() === Clutter.EventType.KEY_PRESS &&
                     event.get_key_symbol() === Clutter.KEY_Escape) {
@@ -77,6 +68,28 @@ export default class Belleprose extends Extension {
         this._watch = Gio.bus_watch_name(Gio.BusType.SESSION, BUS, Gio.BusNameWatcherFlags.AUTO_START,
             () => this._focus(), () => this._clear());
         this._focus();
+    }
+
+    // The stylesheet's default colors are the dark variant; light scheme
+    // adds the belleprose-light class. Badges and underlines stay unchanged.
+    _cls(base) {
+        return this._dark ? base : base + ' belleprose-light';
+    }
+
+    _label(text, style) {
+        const widget = new St.Label({text, style_class: this._cls(style), x_expand: true});
+        widget.clutter_text.line_wrap = true;
+        widget.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
+        widget.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
+        return widget;
+    }
+
+    _button(title, callback, style = '') {
+        const widget = new St.Button({label: title,
+            style_class: this._cls('belleprose-button') + (style ? ' ' + style : ''),
+            accessible_name: title, can_focus: false, reactive: true});
+        widget.connect('clicked', callback);
+        return widget;
     }
 
     _call(method, signature, args) {
@@ -239,15 +252,15 @@ export default class Belleprose extends Extension {
 
     _card(item, message, total) {
         const sheet = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL,
-            style_class: 'belleprose-sheet', reactive: true});
+            style_class: this._cls('belleprose-sheet'), reactive: true});
         const content = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL,
             style_class: 'belleprose-copy'});
         if (message)
-            content.add_child(label(message, 'belleprose-reason'));
+            content.add_child(this._label(message, 'belleprose-reason'));
         if (item) {
-            content.add_child(label(item.old, 'belleprose-original'));
-            content.add_child(label(item.new, 'belleprose-proposal'));
-            content.add_child(label(item.reason, 'belleprose-reason'));
+            content.add_child(this._label(item.old, 'belleprose-original'));
+            content.add_child(this._label(item.new, 'belleprose-proposal'));
+            content.add_child(this._label(item.reason, 'belleprose-reason'));
         }
         const scroll = new St.ScrollView({style: 'max-height: 220px;', overlay_scrollbars: true});
         scroll.set_policy(St.PolicyType.NEVER, St.PolicyType.AUTOMATIC);
@@ -255,17 +268,17 @@ export default class Belleprose extends Extension {
         sheet.add_child(scroll);
         const row = new St.BoxLayout({style_class: 'belleprose-buttons'});
         if (item) {
-            row.add_child(button('Apply', () => this._action('apply'), 'belleprose-accept'));
-            row.add_child(button('Ignore', () => this._action('ignore')));
+            row.add_child(this._button('Apply', () => this._action('apply'), 'belleprose-accept'));
+            row.add_child(this._button('Ignore', () => this._action('ignore')));
             if (total > 1)
-                row.add_child(button('Next', () => this._action('review')));
+                row.add_child(this._button('Next', () => this._action('review')));
         } else if (!message.endsWith('…')) {
-            row.add_child(button('Settings', () => {
+            row.add_child(this._button('Settings', () => {
                 Gio.DesktopAppInfo.new('ch.lkmc.Belleprose.desktop')?.launch([], null);
                 this._close();
             }));
         }
-        row.add_child(button('Close', () => this._close()));
+        row.add_child(this._button('Close', () => this._close()));
         sheet.add_child(row);
         return sheet;
     }
@@ -282,5 +295,6 @@ export default class Belleprose extends Extension {
         this._detach();
         this._clear();
         this._keys = null;
+        this._interface = null;
     }
 }

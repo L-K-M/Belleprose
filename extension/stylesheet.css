@@ -28,3 +28,20 @@
 .belleprose-line { border-radius: 1px; background-color: #007a70; }
 .belleprose-spell { background-color: #d33743; }
 .belleprose-line:hover, .belleprose-selected { background-color: #227de0; }
+
+/* Light color scheme. These come last so they win over the dark rules
+   above at equal specificity, including :hover and :active states. */
+.belleprose-light.belleprose-sheet {
+  background-color: #f6f6f4;
+  color: #1c1c1e;
+  border: 1px solid rgba(0,0,0,0.14);
+  box-shadow: 0 4px 14px rgba(0,0,0,0.18);
+}
+.belleprose-light.belleprose-original { color: #5e5c64; }
+.belleprose-light.belleprose-proposal { color: #157a52; }
+.belleprose-light.belleprose-reason { color: #2e2e30; }
+.belleprose-light.belleprose-button { background-color: #e8e8e6; color: #1c1c1e; }
+.belleprose-light.belleprose-button:hover { background-color: #d8d8d4; }
+.belleprose-light.belleprose-button:active { background-color: #c8c8c4; }
+.belleprose-light.belleprose-accept { background-color: #2ec27e; color: #17201b; }
+.belleprose-light.belleprose-accept:hover { background-color: #3ddc84; }
