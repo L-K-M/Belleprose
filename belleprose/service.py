@@ -75,6 +75,7 @@ class Service:
         self.originals = {}  # the field text each edit marks, to recognise it again after an edit
         self.keep = []  # suggestions that Apply left behind, for the next check to bring back
         self.hint = None  # where the popup should continue after Ignore
+        self.message, self.opened = "", False
         self.changed = False
         self.ignored = []
         self.listener = A.EventListener.new(self.event)
@@ -158,6 +159,15 @@ class Service:
         self.revision += 1
         self.display_key = None
 
+    def supersede(self):
+        """Drop the model check that waits or runs, but keep the local one and what is on screen."""
+        self.cancelled.set()
+        self.cancelled = threading.Event()
+        if "model" in self.futures:
+            self.futures.pop("model").cancel()
+        if "automatic" in self.timers:
+            GLib.source_remove(self.timers.pop("automatic"))
+
     def reset(self, *, changed=False):
         self.cancel()
         self.snapshot = None
@@ -221,6 +231,7 @@ class Service:
         settings = self.settings
         if manual:
             self.keep = []
+            self.changed = False  # this check covers the last typing, so no automatic one follows
             self.ask(manual)
             return
         if not snapshot.text.strip():
@@ -280,7 +291,7 @@ class Service:
         future.add_done_callback(lambda f: GLib.idle_add(self.complete, revision, name, f, manual))
 
     def complete(self, revision, name, future, manual):
-        if revision != self.revision or future.cancelled():
+        if revision != self.revision or self.futures.get(name) is not future or future.cancelled():
             return
         try:
             if self.field().snapshot() != self.snapshot:
@@ -313,7 +324,10 @@ class Service:
             self.edits = sorted(self.edits, key=lambda e: abs(e.end - self.snapshot.caret))[:8]
         self.edits = self.edits[:8]
         self.remember()
-        self.publish("No changes suggested." if manual and not edits else "", manual)
+        if name == "local":
+            self.publish(self.message, self.opened)  # a model check may still show its progress
+        else:
+            self.publish("No changes suggested." if manual and not edits else "", manual)
 
     def remember(self):
         self.originals = {e: self.original(e.start, e.end) for e in self.edits}
@@ -327,8 +341,8 @@ class Service:
         if command == "dismiss":
             if revision == self.display_id:
                 if self.edits:
-                    # Closing a notice keeps the underlines and drops whatever it was waiting for.
-                    self.cancel()
+                    # Closing a notice keeps the underlines and drops the model check it waited for.
+                    self.supersede()
                     self.publish()
                 else:
                     self.reset()
@@ -353,6 +367,7 @@ class Service:
             )
             return
         if command in ("check", "rewrite"):
+            self.supersede()
             self.check(command)
             return
         if revision != self.display_id:

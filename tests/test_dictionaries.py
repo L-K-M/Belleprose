@@ -117,11 +117,43 @@ class DictionaryEngineTests(unittest.TestCase):
         dictionary = FakeDictionary(suggestions={"naïve": ["nave", "naive"]})
         self.assertEqual(spelling("naïve", Settings(grammar=False), (dictionary,))[0].replacement, "naive")
 
-    def test_far_fetched_suggestion_is_not_offered(self):
-        dictionary = FakeDictionary(suggestions={"kubernetes": ["Rubbernecks"], "langsung": ["language"]})
-        self.assertEqual(spelling("kubernetes", Settings(grammar=False), (dictionary,)), [])
-        kept = spelling("langsung", Settings(grammar=False), (dictionary,))
-        self.assertEqual([e.replacement for e in kept], ["language"])
+    def test_other_capitals_and_sharp_s_are_corrections(self):
+        dictionary = FakeDictionary(
+            suggestions={
+                "monday": ["Monday", "mondial"],
+                "english": ["relish", "English"],
+                "gross": ["Gros", "groß", "Groß"],
+                "Strasse": ["Trasse", "Straße"],
+                "repor": ["Report", "report"],
+            }
+        )
+        edits = spelling("monday english gross Strasse repor", Settings(grammar=False), (dictionary,))
+        self.assertEqual(
+            [(e.replacement, e.options) for e in edits],
+            [
+                ("Monday", ("mondial",)),
+                ("English", ("relish",)),
+                ("groß", ("Groß", "Gros")),
+                ("Straße", ("Trasse",)),
+                ("Report", ()),
+            ],
+        )
+
+    def test_far_fetched_suggestions_only_show_when_nothing_is_closer(self):
+        dictionary = FakeDictionary(
+            suggestions={
+                "kubernetes": ["Copernicus", "Rubbernecks"],
+                "langsung": ["Rubbernecks", "language"],
+                "ichhabe": ["ich habe"],
+                "zzzz": [],
+            }
+        )
+        edits = spelling("kubernetes langsung ichhabe zzzz", Settings(grammar=False), (dictionary,))
+        # The word stays marked with the closest suggestion there is.
+        self.assertEqual(
+            [(e.replacement, e.options) for e in edits],
+            [("Rubbernecks", ()), ("language", ()), ("ich habe", ())],
+        )
 
     def test_protected_spans_are_skipped(self):
         dictionary = FakeDictionary(suggestions={"teh": ["the"]})

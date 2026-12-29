@@ -138,35 +138,48 @@ export default class Belleprose extends Extension {
                 }
                 return;
             }
-            // A badge that shows "!" leads to the message, not to the first suggestion.
-            const notice = !this._open && !!this._state.message;
-            this._index = this._open && !this._noticeOnly ? (this._index + 1) % this._state.items.length : 0;
-            this._noticeOnly = notice;
-            this._open = true;
-            this._draw();
+            if (!this._open && this._state.message) {
+                // A badge that shows "!" leads to the message, not to the first suggestion.
+                this._noticeOnly = this._open = true;
+                this._draw();
+                return;
+            }
+            this._show(this._open && !this._noticeOnly ? (this._index + 1) % this._state.items.length : 0);
             return;
         }
+        // A notice hides the suggestions, so there is nothing to apply or ignore.
         if ((action === 'ignore' || action.startsWith('apply')) &&
-            (!this._open || !this._state?.items.length))
+            (!this._open || this._noticeOnly || !this._state?.items.length))
             return;
         this._call('Action', '(sui)', [action, this._state?.revision ?? 0, this._index]);
     }
 
+    _show(index) {
+        if (this._open && this._noticeOnly) {
+            // Choosing a suggestion answers the notice. A check in progress goes on.
+            if (!this._state.message.endsWith('…'))
+                this._action('dismiss');
+            this._state = {...this._state, message: ''};
+        }
+        this._noticeOnly = false;
+        this._index = index;
+        this._open = true;
+        this._draw();
+    }
+
     _close() {
         this._open = false;
-        if (this._state?.message) {
+        if (this._noticeOnly && this._state?.message) {
             this._action('dismiss');
-            if (this._state.items.length) {
-                // The underlines stay; the service confirms with the same items and no message.
-                this._noticeOnly = false;
-                this._state = {...this._state, message: ''};
-                this._draw();
+            if (!this._state.items.length) {
+                this._clear();
                 return;
             }
-            this._clear();
-        } else {
-            this._draw();
+            // The underlines stay; the service confirms with the same items and no message.
+            this._noticeOnly = false;
+            this._state = {...this._state, message: ''};
         }
+        this._draw();
     }
 
     _removeActors() {
@@ -218,11 +231,7 @@ export default class Belleprose extends Extension {
                 this._open && !this._noticeOnly && i === this._index ? 'belleprose-selected' : ''].join(' ');
             const line = new St.Button({width: Math.max(width, 5), height: 3 * scale,
                 style_class: style, reactive: true, accessible_name: 'Review ' + item.old});
-            line.connect('clicked', () => {
-                this._index = i;
-                this._open = true;
-                this._draw();
-            });
+            line.connect('clicked', () => this._show(i));
             this._place(line, x, y);
             if (!this._noticeOnly && i === this._index)
                 anchor = {x, y, height};
@@ -236,7 +245,8 @@ export default class Belleprose extends Extension {
         const y = anchor?.y ?? Math.max(frame.y, area.y) + 44 * scale;
         let card;
         if (this._open) {
-            card = this._card(this._noticeOnly ? null : items[this._index], message, items.length);
+            card = this._card(this._noticeOnly ? null : items[this._index],
+                this._noticeOnly ? message : '', items.length);
             // As wide as its content, up to the usual card width and the work area.
             card.style = 'max-width: ' + Math.min(366, (area.width - 16 * scale) / scale) + 'px;';
         } else {
@@ -257,7 +267,7 @@ export default class Belleprose extends Extension {
             ? y - (anchor?.height ?? 0) - height - 6 * scale : y + 7 * scale;
         card.set_position(Math.round(Math.max(area.x + 8, Math.min(x, right - width))),
             Math.round(Math.max(area.y + 8, Math.min(top, bottom - height))));
-        if (message && !message.endsWith('…') && this._open && (!items.length || this._noticeOnly)) {
+        if (message && !message.endsWith('…') && this._open && this._noticeOnly) {
             this._timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 5500, () => {
                 this._timer = 0;
                 this._close();

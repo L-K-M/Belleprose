@@ -9,7 +9,9 @@ from . import rules
 from .model import LIMIT
 from .types import Edit
 
-BOUNDARY = re.compile(r"(?<=[.!?。！？])[ \t]+|\n+")
+# Keep a line break and its indentation in one separator so its end
+# is the first character of the next sentence.
+BOUNDARY = re.compile(r"(?<=[.!?。！？])\s+|[\r\n]\s*")
 WORD = re.compile(r"(?<![\w'-])[^\W\d_]+(?:['’][^\W\d_]+)?(?![\w'-])")
 STALE = "The text changed. Check it again."
 PARTIAL = "Couldn’t verify the change. Check the field and undo if needed."
@@ -32,7 +34,10 @@ class Snapshot:
             cursor = self.caret - self.offset
             start, end = 0, len(self.text)
             for boundary in BOUNDARY.finditer(self.text):
-                if boundary.end() <= cursor and self.text[boundary.end() : cursor].strip():
+                at_next_sentence = boundary.end() == cursor and bool(self.text[cursor:].strip())
+                if boundary.end() <= cursor and (
+                    self.text[boundary.end() : cursor].strip() or at_next_sentence
+                ):
                     start = boundary.end()
                 elif boundary.start() >= cursor or boundary.end() >= cursor:
                     end = boundary.start()
@@ -41,7 +46,10 @@ class Snapshot:
                 end == len(self.text) and self.offset + end < self.total
             ):
                 raise ValueError("Select a shorter passage to check.")
-        if start < 0 or end > len(self.text) or end - start > LIMIT:
+        if start < 0 or end > len(self.text):
+            # The selection reaches past the text window read around the caret.
+            raise ValueError("Select a shorter passage to check.")
+        if end - start > LIMIT:
             raise ValueError("Select up to 1,200 characters.")
         part = self.text[start:end]
         if not part.strip():
@@ -104,11 +112,13 @@ def plain(word):
 def ranked(word, choices, known, limit=5):
     """Order dictionary suggestions and keep the five worth offering.
 
-    Hunspell's own order is the base. Two kinds of suggestion move to the front: the word with its
-    accents removed and the word with two neighbouring letters swapped. Then the rest by edit
-    distance and by the start and end they share with the word. Hyphenated variants, far-fetched
-    words and split-ups such as "repo r" or "writ en" are dropped. Two words are kept when the first
-    is an everyday word: "in fact", "a lot", "due to".
+    Hunspell's own order is the base. Three kinds of suggestion move to the front: the word in other
+    capitals or with ß for ss ("English", "groß"), the word with its accents removed and the word
+    with two neighbouring letters swapped. Then the rest by edit distance and by the start and end
+    they share with the word. Hyphenated variants, far-fetched words and split-ups such as "repo r"
+    or "writ en" are dropped. Two words are kept when the first is an everyday word: "in fact",
+    "a lot", "due to". If nothing is left, the closest suggestion stays, so that a misspelled word
+    never goes unmarked.
     """
     low = word.casefold()
     seen = set()
@@ -127,7 +137,7 @@ def ranked(word, choices, known, limit=5):
     def key(item):
         index, choice = item
         other = choice.casefold()
-        first = 0 if other == plain(low) or swapped(low, other) else 1
+        first = 0 if other in (low, plain(low)) or swapped(low, other) else 1
         start = 0
         while start < min(len(low), len(other)) and low[start] == other[start]:
             start += 1
@@ -137,16 +147,20 @@ def ranked(word, choices, known, limit=5):
         return (first, distance(low, other), -(start + end), index)
 
     for index, choice in enumerate(choices):
-        other = choice.casefold()
-        if other == low or other in seen or "-" in choice:
-            continue
-        if " " in choice and not split_ok(choice):
+        # "march" and "March" are the same offer, but not when the capital is the whole correction.
+        other = choice if choice.casefold() == low else choice.casefold()
+        if choice == word or other in seen:
             continue
         seen.add(other)
         unique.append((index, choice))
     far = 2 if len(low) <= 6 else 3
     scored = sorted((key(item), item[1]) for item in unique)
-    return [choice for (_, edits, _, _), choice in scored if edits <= far][:limit]
+    close = [
+        choice
+        for (_, edits, _, _), choice in scored
+        if edits <= far and "-" not in choice and (" " not in choice or split_ok(choice))
+    ]
+    return close[:limit] or [choice for _, choice in scored[:1]]
 
 
 def suggestions(word, dictionaries):
@@ -198,11 +212,21 @@ def local(snapshot, settings, dictionaries):
     def known_elsewhere(words):
         return any(all(dictionary.check(word) for word in words) for dictionary in others)
 
+    def touches_mark(start, end):
+        # Regex word boundaries split decomposed letters. Skip both fragments
+        # without normalizing the snapshot or moving its character offsets.
+        return (
+            (start > 0 and unicodedata.category(text[start - 1]).startswith("M"))
+            or (end < len(text) and unicodedata.category(text[end]).startswith("M"))
+        )
+
     edits = rules.check(text, known_elsewhere if others else None) if settings.grammar else []
     spelling = []
     if dictionaries:
         protected = rules.protected_spans(text)
         for m in WORD.finditer(text):
+            if touches_mark(*m.span()):
+                continue
             word = m[0]
             if (
                 len(word) < 2
@@ -222,7 +246,8 @@ def local(snapshot, settings, dictionaries):
     return [
         shift(e, snapshot.offset)
         for e in merge(edits, spelling)
-        if (e.start > 0 or snapshot.offset == 0)
+        if not touches_mark(e.start, e.end)
+        and (e.start > 0 or snapshot.offset == 0)
         and (e.end < len(text) or snapshot.offset + len(text) == snapshot.total)
     ]
 
