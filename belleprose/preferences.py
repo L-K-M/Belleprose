@@ -180,7 +180,9 @@ class Preferences(Adw.ApplicationWindow):
         self.languages = {}
         self.setup_dictionaries(prefs.languages)
         self.guide = action(
-            "Review suggestions", self.shortcuts, subtitle="Click an underline or press Super + Alt + P."
+            "Keyboard shortcuts",
+            self.shortcuts,
+            subtitle="Click an underline or press Super + Alt + P to review a suggestion.",
         )
         group(self.page, "", self.enabled, self.spelling, self.grammar, self.guide)
 
