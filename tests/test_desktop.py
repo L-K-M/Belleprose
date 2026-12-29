@@ -140,14 +140,18 @@ class DesktopTests(unittest.TestCase):
         self.assertIsNone(window.job)
         self.assertFalse(window.busy)
         alert.return_value.present.assert_called_once_with(window)
+        # After Cancel the form is usable again.
+        window.test.set_sensitive.assert_called_once_with(not window.forget.get_active())
+        window.warn.assert_called_once_with("")
 
-    def test_closing_during_a_save_lets_the_window_close(self):
+    def test_closing_during_a_save_waits_for_its_result(self):
         from belleprose.preferences import Preferences
 
         window = Mock()
-        window.busy, window.saving = True, True
-        self.assertFalse(Preferences.close_request(window))
-        self.assertTrue(window.closing)
+        window.busy, window.saving, window.closing, window.leave = True, True, False, False
+        self.assertTrue(Preferences.close_request(window))
+        self.assertTrue(window.leave)
+        self.assertFalse(window.closing)
         window.busy, window.saving, window.dirty = True, False, False
         self.assertFalse(Preferences.close_request(window))
 

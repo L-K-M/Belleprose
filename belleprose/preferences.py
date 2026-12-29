@@ -132,6 +132,7 @@ class Preferences(Adw.ApplicationWindow):
         self.job = None  # the running worker; a cancelled one is dropped by its result
         self.stop = Event()
         self.closing = False
+        self.leave = False  # close the window as soon as the running save has worked
         self.dirty = False
         self.dialog = None
         self.set_icon_name(config.APP_ID)
@@ -288,12 +289,15 @@ class Preferences(Adw.ApplicationWindow):
     def close_request(self, *_):
         if self.busy:
             if self.saving:
-                self.closing = True
-                return False  # the save finishes; there is nothing left to ask
+                # Closing the last window ends the app, and the save with it. Wait for its result.
+                self.leave = True
+                return True
             # Drop the sample request. Unsaved changes still get their question.
             self.busy = False
             self.job = None
             self.stop.set()
+            self.test.set_sensitive(not self.forget.get_active())
+            self.warn("")
         if not self.dirty:
             self.closing = True
             return False
@@ -562,7 +566,8 @@ class Preferences(Adw.ApplicationWindow):
         key = self.key.get_text().strip()
         forget = self.forget.get_active()
         job = object()
-        self.busy, self.saving, self.job = True, save, job
+        self.busy, self.saving, self.job, self.leave = True, save, job, close
+        self.stop.set()  # a sample request that has not been sent yet is no longer needed
         self.stop = stop = Event()
         if save:
             # Nothing changes under a save in progress.
@@ -597,7 +602,7 @@ class Preferences(Adw.ApplicationWindow):
                 return  # cancelled by Save, by closing, or overtaken; the window is gone
             self.busy = self.saving = False
             self.toolbar.set_sensitive(True)
-            self.test.set_sensitive(True)
+            self.test.set_sensitive(not self.forget.get_active())
             if problem:
                 self.warn(problem)
                 return
@@ -611,7 +616,7 @@ class Preferences(Adw.ApplicationWindow):
                 self.save_button.set_sensitive(False)
                 self.dirty = False
             self.warn(notice)
-            if save and close and not notice:
+            if save and self.leave and not notice:
                 self.closing = True
                 self.destroy()
             elif not notice:
