@@ -55,6 +55,7 @@ class Settings:
     languages: tuple[str, ...] = ("en_US",)
     grammar: bool = True
     excluded: tuple[str, ...] = ()
+    custom_words: tuple[str, ...] = ()
     provider: str = "off"
     url: str = ""
     model: str = ""
@@ -91,6 +92,15 @@ class Settings:
             raise ValueError("Check your settings and try saving again.")
         if any(not isinstance(x, str) for x in self.excluded):
             raise ValueError("Enter a list of application names.")
+        if any(
+            not isinstance(w, str)
+            or not w
+            or len(w) > 64
+            or not w.isprintable()
+            or w != w.strip()
+            for w in self.custom_words
+        ) or len({w.casefold() for w in self.custom_words}) != len(self.custom_words):
+            raise ValueError("Check the always-ignored words.")
         if self.legacy_key and not self.use_key:
             raise ValueError("Check the saved key for this provider.")
         if (
@@ -159,6 +169,10 @@ def load(*, legacy=False):
             if not isinstance(data["languages"], list):
                 raise ValueError
             data["languages"] = tuple(data["languages"])
+        if "custom_words" in data:
+            if not isinstance(data["custom_words"], list):
+                raise ValueError
+            data["custom_words"] = tuple(data["custom_words"])
         if legacy:
             data["legacy_key"] = data.get("use_key", False)
         return Settings(**data).validate()

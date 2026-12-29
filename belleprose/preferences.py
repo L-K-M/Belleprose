@@ -198,6 +198,23 @@ class Preferences(Adw.ApplicationWindow):
         self.app_rows = []
         self.render_apps()
 
+        self.words = set(prefs.custom_words)
+        self.words_group = group(
+            self.page,
+            "Always ignored words",
+            description="Spelling and grammar suggestions skip these words and phrases.",
+        )
+        self.word_entry = Adw.EntryRow(title="Add a word or phrase")
+        self.word_add = Gtk.Button(label="Add", valign=Gtk.Align.CENTER)
+        self.word_add.connect(
+            "clicked", lambda *_: self.ignore_word(self.word_entry.get_text(), True)
+        )
+        self.word_entry.connect("entry-activated", lambda row: self.ignore_word(row.get_text(), True))
+        self.word_entry.add_suffix(self.word_add)
+        self.words_group.add(self.word_entry)
+        self.word_rows = []
+        self.render_words()
+
         self.provider = combo("Provider", {k: v[0] for k, v in PROVIDERS.items()}, prefs.provider)
         self.url = Adw.EntryRow(title="API endpoint", text=prefs.url)
         self.model = Adw.EntryRow(title="Model ID", text=prefs.model)
@@ -417,6 +434,41 @@ class Preferences(Adw.ApplicationWindow):
         self.modified()
         self.render_apps()
 
+    def render_words(self):
+        for row in self.word_rows:
+            self.words_group.remove(row)
+        self.word_rows.clear()
+        for word in sorted(self.words, key=str.casefold):
+            row = Adw.ActionRow(title=word, use_markup=False)
+            button = Gtk.Button(
+                icon_name="list-remove-symbolic",
+                css_classes=["flat"],
+                tooltip_text="Stop ignoring " + word,
+                valign=Gtk.Align.CENTER,
+            )
+            button.connect("clicked", lambda _, w=word: self.ignore_word(w, False))
+            row.add_suffix(button)
+            self.words_group.add(row)
+            self.word_rows.append(row)
+
+    def ignore_word(self, word, add):
+        word = word.strip()
+        if add:
+            if not word:
+                return
+            if len(word) > 64 or not word.isprintable():
+                self.warn("Enter an ignored word or phrase of up to 64 characters.")
+                return
+            if any(w.casefold() == word.casefold() for w in self.words):
+                self.word_entry.set_text("")
+                return
+            self.words.add(word)
+            self.word_entry.set_text("")
+        else:
+            self.words.discard(word)
+        self.modified()
+        self.render_words()
+
     def choose_app(self, *_):
         box = Gtk.Box(
             orientation=Gtk.Orientation.VERTICAL,
@@ -548,6 +600,7 @@ class Preferences(Adw.ApplicationWindow):
             grammar=self.grammar.get_active(),
             languages=self.active_languages(),
             excluded=tuple(sorted(self.exceptions)),
+            custom_words=tuple(sorted(self.words, key=str.casefold)),
             style=selected(self.style, STYLES),
             model=self.model.get_text().strip(),
             automatic=self.automatic.get_active(),
@@ -565,6 +618,11 @@ class Preferences(Adw.ApplicationWindow):
     def run(self, save, close=False):
         if self.busy and self.saving:
             return
+        if save and self.word_entry.get_text().strip():
+            # A word that was typed but not added yet belongs to the changes, too.
+            self.ignore_word(self.word_entry.get_text(), True)
+            if self.word_entry.get_text():
+                return
         try:
             prefs = self.values()
             if save and prefs.languages:

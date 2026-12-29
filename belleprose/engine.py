@@ -205,8 +205,17 @@ def shifted(positions, applied):
     ]
 
 
+def ignored_spans(text, words):
+    """Where the always-ignored words and phrases stand in the text, whatever their case."""
+    if not words:
+        return []
+    longest_first = "|".join(re.escape(word) for word in sorted(words, key=len, reverse=True))
+    return [m.span() for m in re.finditer(rf"(?<!\w)(?:{longest_first})(?!\w)", text, re.I)]
+
+
 def local(snapshot, settings, dictionaries):
     text = snapshot.text
+    spans = ignored_spans(text, settings.custom_words)
     others = [d for d in dictionaries if not getattr(d, "tag", "en_US").startswith("en_")]
 
     def known_elsewhere(words):
@@ -220,12 +229,16 @@ def local(snapshot, settings, dictionaries):
             or (end < len(text) and unicodedata.category(text[end]).startswith("M"))
         )
 
+    def ignored(start, end):
+        return any(a <= start and end <= b for a, b in spans)
+
     edits = rules.check(text, known_elsewhere if others else None) if settings.grammar else []
+    edits = [e for e in edits if not ignored(e.start, e.end)]
     spelling = []
     if dictionaries:
         protected = rules.protected_spans(text)
         for m in WORD.finditer(text):
-            if touches_mark(*m.span()):
+            if touches_mark(*m.span()) or ignored(*m.span()):
                 continue
             word = m[0]
             if (
