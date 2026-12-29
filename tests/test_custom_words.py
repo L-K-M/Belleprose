@@ -104,6 +104,20 @@ class CustomWordsEngineTests(unittest.TestCase):
             [e.replacement for e in engine.local(snapshot, other, (dictionary,))], ["blurb"]
         )
 
+    def test_ignored_words_do_not_use_up_the_suggestion_limit(self):
+        dictionary = FakeDictionary(suggestions={"zorblax": ["zebra"], "helo": ["hello"]})
+        ignored = replace(Settings(grammar=False), custom_words=("Zorblax",))
+        edits = local_edits("zorblax " * 12 + "helo", ignored, (dictionary,))
+        self.assertEqual([e.replacement for e in edits], ["hello"])
+
+    def test_ignored_phrase_covers_the_words_in_it(self):
+        self.assertEqual([e.replacement for e in local_edits("could of been", Settings())], ["have"])
+        ignored = replace(Settings(), custom_words=("could of", "C++"))
+        self.assertEqual(local_edits("It Could of been", ignored), [])
+        self.assertEqual([e.replacement for e in local_edits("would of been", ignored)], ["have"])
+        # A phrase is no licence for longer words or for the rest of the sentence.
+        self.assertEqual([e.replacement for e in local_edits("teh could of", ignored)], ["the"])
+
     def test_ignored_words_do_not_hide_neighbouring_edits(self):
         ignored = replace(Settings(), custom_words=("teh",))
         edits = local_edits("teh cat and dog dog", ignored)

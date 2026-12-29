@@ -209,6 +209,7 @@ class Preferences(Adw.ApplicationWindow):
         self.word_add.connect(
             "clicked", lambda *_: self.ignore_word(self.word_entry.get_text(), True)
         )
+        self.word_entry.connect("entry-activated", lambda row: self.ignore_word(row.get_text(), True))
         self.word_entry.add_suffix(self.word_add)
         self.words_group.add(self.word_entry)
         self.word_rows = []
@@ -449,12 +450,6 @@ class Preferences(Adw.ApplicationWindow):
             row.add_suffix(button)
             self.words_group.add(row)
             self.word_rows.append(row)
-        count = len(self.words)
-        self.words_group.set_description(
-            "Spelling and grammar suggestions skip these words and phrases."
-            if not count
-            else f"{count} word{'s' if count != 1 else ''} always ignored."
-        )
 
     def ignore_word(self, word, add):
         word = word.strip()
@@ -462,7 +457,7 @@ class Preferences(Adw.ApplicationWindow):
             if not word:
                 return
             if len(word) > 64 or not word.isprintable():
-                self.warn("Ignored words must be printable and at most 64 characters.")
+                self.warn("Enter an ignored word or phrase of up to 64 characters.")
                 return
             if any(w.casefold() == word.casefold() for w in self.words):
                 self.word_entry.set_text("")
@@ -623,6 +618,11 @@ class Preferences(Adw.ApplicationWindow):
     def run(self, save, close=False):
         if self.busy and self.saving:
             return
+        if save and self.word_entry.get_text().strip():
+            # A word that was typed but not added yet belongs to the changes, too.
+            self.ignore_word(self.word_entry.get_text(), True)
+            if self.word_entry.get_text():
+                return
         try:
             prefs = self.values()
             if save and prefs.languages:
