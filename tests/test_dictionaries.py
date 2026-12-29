@@ -89,6 +89,74 @@ class DictionaryEngineTests(unittest.TestCase):
     def test_empty_dictionary_tuple_disables_spelling(self):
         self.assertEqual(spelling("zzz qqq", Settings(grammar=False), ()), [])
 
+    def test_suggestions_are_ranked_and_offered_as_alternatives(self):
+        dictionary = FakeDictionary(
+            {"in", "fact", "the"},
+            {
+                "repor": ["roper", "repo", "report", "repos", "rep or", "rep-or", "repo r"],
+                "teh": ["eh", "tech", "the"],
+                "infact": ["infarct", "in fact", "inf act", "in-fact"],
+                "hous": ["house"],
+            },
+        )
+        text = "repor teh infact hous"
+        edits = spelling(text, Settings(grammar=False), (dictionary,))
+        # "report" leads over Hunspell's first choice "roper"; a swapped typing slip leads too;
+        # "in fact" survives while "inf act", hyphens and fragments are gone.
+        self.assertEqual(
+            [(e.replacement, e.options) for e in edits],
+            [
+                ("report", ("repo", "repos", "roper")),
+                ("the", ("tech", "eh")),
+                ("infarct", ("in fact",)),
+                ("house", ()),
+            ],
+        )
+
+    def test_accented_word_offers_the_plain_spelling_first(self):
+        dictionary = FakeDictionary(suggestions={"naïve": ["nave", "naive"]})
+        self.assertEqual(spelling("naïve", Settings(grammar=False), (dictionary,))[0].replacement, "naive")
+
+    def test_other_capitals_and_sharp_s_are_corrections(self):
+        dictionary = FakeDictionary(
+            suggestions={
+                "monday": ["Monday", "mondial"],
+                "english": ["relish", "English"],
+                "gross": ["Gros", "groß", "Groß"],
+                "Strasse": ["Trasse", "Straße"],
+                "repor": ["Report", "report"],
+            }
+        )
+        edits = spelling("monday english gross Strasse repor", Settings(grammar=False), (dictionary,))
+        self.assertEqual(
+            [(e.replacement, e.options) for e in edits],
+            [
+                ("Monday", ("mondial",)),
+                ("English", ("relish",)),
+                ("groß", ("Groß", "Gros")),
+                ("Straße", ("Trasse",)),
+                ("Report", ()),
+            ],
+        )
+
+    def test_far_fetched_suggestions_only_show_when_nothing_is_closer(self):
+        dictionary = FakeDictionary(
+            suggestions={
+                "kubernetes": ["Copernicus", "Rubbernecks"],
+                "langsung": ["Rubbernecks", "language"],
+                "ichhabe": ["ich habe"],
+                "zzzz": [],
+            }
+        )
+        edits = spelling("kubernetes langsung ichhabe zzzz", Settings(grammar=False), (dictionary,))
+        # The word stays marked with the closest suggestion there is.
+        self.assertEqual(
+            [(e.replacement, e.options) for e in edits],
+            [("Rubbernecks", ()), ("language", ()), ("ich habe", ())],
+        )
+        self.assertEqual([e.sure for e in edits], [False, True, False])
+        self.assertEqual([bool(e.reason) for e in edits], [True, False, True])
+
     def test_protected_spans_are_skipped(self):
         dictionary = FakeDictionary(suggestions={"teh": ["the"]})
         edits = spelling("teh `teh`", Settings(grammar=False), (dictionary,))

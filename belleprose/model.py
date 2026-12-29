@@ -92,7 +92,7 @@ def parse(text, content, rewrite):
                 or len(value) > LIMIT * 2
             ):
                 raise ValueError
-            return [] if value == text else [Edit(0, len(text), value, "Rewrite", "rewrite")]
+            return [] if value == text else [Edit(0, len(text), value, "", "rewrite")]
         items = result["corrections"]
         if not isinstance(items, list) or len(items) > 40:
             raise ValueError
@@ -154,6 +154,13 @@ def send(url, path, headers, body=None, cancelled=lambda: False):
             return data
         except (ValueError, RecursionError):
             raise ValueError(INVALID_CATALOG if discovery else INVALID) from None
+    except TimeoutError:
+        # A local model on a small machine is up and reachable, just slow.
+        if discovery:
+            raise ValueError("The provider did not answer for 10 seconds. Check the API address.") from None
+        raise ValueError(
+            "The model did not answer for 25 seconds. Try a shorter selection or a smaller model."
+        ) from None
     except (OSError, http.client.HTTPException):
         raise ValueError("Couldn’t reach the provider. Check the server and API address.") from None
     finally:

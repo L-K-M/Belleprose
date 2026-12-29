@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 from pathlib import Path
-from threading import Thread
+from threading import Event, Thread
 from time import sleep
 
 import gi
@@ -11,7 +11,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GioUnix, GLib, Gtk
 
-from . import config, model
+from . import __version__, config, model
 from .config import LANGUAGES, LOCAL, PROVIDERS, STYLES
 from .keys import keyring
 from .model_picker import ModelPicker
@@ -128,6 +128,11 @@ class Preferences(Adw.ApplicationWindow):
             self.saved, error = config.Settings(), str(exc)
         prefs = self.saved
         self.busy = False
+        self.saving = False  # True while Save writes; a running sample request does not block Save
+        self.job = None  # the running worker; a cancelled one is dropped by its result
+        self.stop = Event()
+        self.closing = False
+        self.leave = False  # close the window as soon as the running save has worked
         self.dirty = False
         self.dialog = None
         self.set_icon_name(config.APP_ID)
@@ -135,12 +140,20 @@ class Preferences(Adw.ApplicationWindow):
         self.save_button = Gtk.Button(label="Save", css_classes=["suggested-action"])
         self.save_button.connect("clicked", lambda *_: self.run(save=True))
         bar.pack_end(self.save_button)
-        shortcuts = Gtk.Button(
-            icon_name="preferences-desktop-keyboard-shortcuts-symbolic",
-            tooltip_text="Keyboard shortcuts",
+        # GNOME keeps secondary actions together in one primary menu.
+        entries = Gio.Menu()
+        entries.append("Keyboard shortcuts", "win.shortcuts")
+        entries.append("About Belleprose", "win.about")
+        menu = Gio.Menu()
+        menu.append_section(None, entries)
+        menu_button = Gtk.MenuButton(
+            icon_name="open-menu-symbolic", tooltip_text="Main menu", primary=True, menu_model=menu
         )
-        shortcuts.connect("clicked", self.shortcuts)
-        bar.pack_start(shortcuts)
+        bar.pack_end(menu_button)
+        for name, callback in (("shortcuts", self.shortcuts), ("about", self.about)):
+            entry = Gio.SimpleAction.new(name)
+            entry.connect("activate", callback)
+            self.add_action(entry)
         self.toolbar = Adw.ToolbarView()
         self.toolbar.add_top_bar(bar)
         self.page = Adw.PreferencesPage()
@@ -151,20 +164,30 @@ class Preferences(Adw.ApplicationWindow):
         self.toolbar.add_top_bar(self.banner)
         if importing:
             self.warn(error or "Review your Proofmark settings and click Save to use them in Belleprose.")
-        else:
-            self.warn(error or (extension_status() if prefs.enabled else ""))
+        elif error:
+            self.warn(error)
+        elif prefs.enabled:
+            # extension_status() waits on a synchronous D-Bus call; never block
+            # the GTK main loop with it, not even while opening the window.
+            Thread(target=self.extension_notice, daemon=True).start()
 
         self.enabled = Adw.SwitchRow(
             title="Check as I type",
             active=prefs.enabled,
             subtitle="Read nearby text in the focused field. Skip password fields and excluded apps.",
         )
-        self.grammar = Adw.SwitchRow(title="English grammar", active=prefs.grammar)
+        self.grammar = Adw.SwitchRow(
+            title="English grammar",
+            subtitle="Flag common slips such as agreement, doubled words and missing apostrophes.",
+            active=prefs.grammar,
+        )
         self.spelling = Adw.ExpanderRow(title="Spelling dictionaries")
         self.languages = {}
         self.setup_dictionaries(prefs.languages)
         self.guide = action(
-            "Review suggestions", self.shortcuts, subtitle="Click an underline or press Super + Alt + P."
+            "Keyboard shortcuts",
+            self.shortcuts,
+            subtitle="Click an underline or press Super + Alt + P to review a suggestion.",
         )
         group(self.page, "", self.enabled, self.spelling, self.grammar, self.guide)
 
@@ -174,6 +197,23 @@ class Preferences(Adw.ApplicationWindow):
         self.exclusions.add(self.add_app)
         self.app_rows = []
         self.render_apps()
+
+        self.words = set(prefs.custom_words)
+        self.words_group = group(
+            self.page,
+            "Always ignored words",
+            description="Spelling and grammar suggestions skip these words and phrases.",
+        )
+        self.word_entry = Adw.EntryRow(title="Add a word or phrase")
+        self.word_add = Gtk.Button(label="Add", valign=Gtk.Align.CENTER)
+        self.word_add.connect(
+            "clicked", lambda *_: self.ignore_word(self.word_entry.get_text(), True)
+        )
+        self.word_entry.connect("entry-activated", lambda row: self.ignore_word(row.get_text(), True))
+        self.word_entry.add_suffix(self.word_add)
+        self.words_group.add(self.word_entry)
+        self.word_rows = []
+        self.render_words()
 
         self.provider = combo("Provider", {k: v[0] for k, v in PROVIDERS.items()}, prefs.provider)
         self.url = Adw.EntryRow(title="API endpoint", text=prefs.url)
@@ -267,10 +307,31 @@ class Preferences(Adw.ApplicationWindow):
         self.banner.set_title(message)
         self.banner.set_revealed(bool(message))
 
+    def extension_notice(self):
+        notice = extension_status()
+        GLib.idle_add(self.show_notice, notice)
+
+    def show_notice(self, message):
+        # The answer can be late: a closed window, a running or finished save (which asks again)
+        # and any other message all take precedence.
+        if message and self.get_visible() and self.job is None and not self.banner.get_revealed():
+            self.warn(message)
+        return False
+
     def close_request(self, *_):
         if self.busy:
-            return True
+            if self.saving:
+                # Closing the last window ends the app, and the save with it. Wait for its result.
+                self.leave = True
+                return True
+            # Drop the sample request. Unsaved changes still get their question.
+            self.busy = False
+            self.job = None
+            self.stop.set()
+            self.test.set_sensitive(not self.forget.get_active())
+            self.warn("")
         if not self.dirty:
+            self.closing = True
             return False
         dialog = Adw.AlertDialog(heading="Save changes?", body="Unsaved settings will be lost.")
         dialog.add_response("cancel", "Cancel")
@@ -282,6 +343,7 @@ class Preferences(Adw.ApplicationWindow):
 
         def finish(_, result):
             if result == "discard":
+                self.closing = True
                 self.destroy()
             elif result == "save":
                 self.run(save=True, close=True)
@@ -297,9 +359,26 @@ class Preferences(Adw.ApplicationWindow):
         self.dialog.set_child(toolbar)
         self.dialog.present(self)
 
+    def about(self, *_):
+        Adw.AboutDialog(
+            application_name="Belleprose",
+            application_icon=config.APP_ID,
+            version=__version__,
+            comments="Check spelling and English grammar in GNOME text fields.",
+            developer_name="Belleprose developers",
+            license_type=Gtk.License.CUSTOM,
+            license="The Unlicense: free and unencumbered software released into the public domain.",
+            website="https://github.com/L-K-M/Belleprose",
+            issue_url="https://github.com/L-K-M/Belleprose/issues",
+        ).present(self)
+
     def shortcuts(self, *_):
         page = Adw.PreferencesPage()
-        keys = group(page, "Hold Super + Alt")
+        keys = group(
+            page,
+            "Hold Super + Alt",
+            description="Change them in GNOME Settings, under Keyboard.",
+        )
         for title, key in (
             ("Review or show next", "P"),
             ("Apply suggestion", "Return"),
@@ -311,15 +390,18 @@ class Preferences(Adw.ApplicationWindow):
             row = Adw.ActionRow(title=title)
             row.add_suffix(Gtk.ShortcutLabel(accelerator=key))
             keys.add(row)
+        close = Adw.ActionRow(title="Close the suggestion")
+        close.add_suffix(Gtk.ShortcutLabel(accelerator="Escape"))
         group(
             page,
-            "",
+            "In a suggestion",
+            close,
             Adw.ActionRow(
-                title="Press Esc to close a suggestion.",
-                subtitle="Model shortcuts use your selection or the sentence at the cursor.",
+                title="Model shortcuts",
+                subtitle="They check your selection, or the sentence at the cursor.",
             ),
         )
-        self.show_dialog("Keyboard shortcuts", page)
+        self.show_dialog("Keyboard shortcuts", page, height=650)
 
     def render_apps(self):
         for row in self.app_rows:
@@ -352,6 +434,41 @@ class Preferences(Adw.ApplicationWindow):
         self.modified()
         self.render_apps()
 
+    def render_words(self):
+        for row in self.word_rows:
+            self.words_group.remove(row)
+        self.word_rows.clear()
+        for word in sorted(self.words, key=str.casefold):
+            row = Adw.ActionRow(title=word, use_markup=False)
+            button = Gtk.Button(
+                icon_name="list-remove-symbolic",
+                css_classes=["flat"],
+                tooltip_text="Stop ignoring " + word,
+                valign=Gtk.Align.CENTER,
+            )
+            button.connect("clicked", lambda _, w=word: self.ignore_word(w, False))
+            row.add_suffix(button)
+            self.words_group.add(row)
+            self.word_rows.append(row)
+
+    def ignore_word(self, word, add):
+        word = word.strip()
+        if add:
+            if not word:
+                return
+            if len(word) > 64 or not word.isprintable():
+                self.warn("Enter an ignored word or phrase of up to 64 characters.")
+                return
+            if any(w.casefold() == word.casefold() for w in self.words):
+                self.word_entry.set_text("")
+                return
+            self.words.add(word)
+            self.word_entry.set_text("")
+        else:
+            self.words.discard(word)
+        self.modified()
+        self.render_words()
+
     def choose_app(self, *_):
         box = Gtk.Box(
             orientation=Gtk.Orientation.VERTICAL,
@@ -382,13 +499,16 @@ class Preferences(Adw.ApplicationWindow):
                 search.get_text().casefold() in (row.get_title() + " " + row.get_subtitle()).casefold()
             )
         )
-        exact = Gtk.Button(label="Exclude exact name", sensitive=False)
+        exact = Gtk.Button(label="Exclude this exact name", sensitive=False)
         exact.connect("clicked", lambda *_: self.exclude(search.get_text(), True))
         box.append(exact)
 
         def filter_apps(*_):
             apps.invalidate_filter()
-            exact.set_sensitive(bool(search.get_text().strip()))
+            name = search.get_text().strip()
+            # The button names what it will do, once there is something to exclude.
+            exact.set_label(f"Exclude “{name}”" if name else "Exclude this exact name")
+            exact.set_sensitive(bool(name))
 
         search.connect("search-changed", filter_apps)
         self.show_dialog("Exclude an app", box)
@@ -480,6 +600,7 @@ class Preferences(Adw.ApplicationWindow):
             grammar=self.grammar.get_active(),
             languages=self.active_languages(),
             excluded=tuple(sorted(self.exceptions)),
+            custom_words=tuple(sorted(self.words, key=str.casefold)),
             style=selected(self.style, STYLES),
             model=self.model.get_text().strip(),
             automatic=self.automatic.get_active(),
@@ -495,8 +616,13 @@ class Preferences(Adw.ApplicationWindow):
         return prefs.validate()
 
     def run(self, save, close=False):
-        if self.busy:
+        if self.busy and self.saving:
             return
+        if save and self.word_entry.get_text().strip():
+            # A word that was typed but not added yet belongs to the changes, too.
+            self.ignore_word(self.word_entry.get_text(), True)
+            if self.word_entry.get_text():
+                return
         try:
             prefs = self.values()
             if save and prefs.languages:
@@ -512,8 +638,16 @@ class Preferences(Adw.ApplicationWindow):
             return
         key = self.key.get_text().strip()
         forget = self.forget.get_active()
-        self.busy = True
-        self.toolbar.set_sensitive(False)
+        job = object()
+        self.busy, self.saving, self.job, self.leave = True, save, job, close
+        self.stop.set()  # a sample request that has not been sent yet is no longer needed
+        self.stop = stop = Event()
+        if save:
+            # Nothing changes under a save in progress.
+            self.toolbar.set_sensitive(False)
+        else:
+            # A sample request can take a while; the form stays usable and Save still works.
+            self.test.set_sensitive(False)
         self.warn("Saving…" if save else "Checking the sample…")
 
         def worker():
@@ -529,16 +663,19 @@ class Preferences(Adw.ApplicationWindow):
                         notice = extension_status(True)
                 else:
                     token = key or (keyring(prefs) if prefs.use_key else "")
-                    model.check(prefs, "I has a pen.", key=token)
+                    model.check(prefs, "I has a pen.", key=token, cancelled=stop.is_set)
             except ValueError as exc:
                 problem = str(exc)
             except Exception:
                 problem = "Couldn’t save settings." if save else "Couldn’t test the connection."
-            GLib.idle_add(finish, problem, notice)
+            GLib.idle_add(finish, problem, notice, job)
 
-        def finish(problem, notice):
-            self.busy = False
+        def finish(problem, notice, job):
+            if job is not self.job or self.closing:
+                return  # cancelled by Save, by closing, or overtaken; the window is gone
+            self.busy = self.saving = False
             self.toolbar.set_sensitive(True)
+            self.test.set_sensitive(not self.forget.get_active())
             if problem:
                 self.warn(problem)
                 return
@@ -552,7 +689,8 @@ class Preferences(Adw.ApplicationWindow):
                 self.save_button.set_sensitive(False)
                 self.dirty = False
             self.warn(notice)
-            if save and close and not notice:
+            if save and self.leave and not notice:
+                self.closing = True
                 self.destroy()
             elif not notice:
                 self.toasts.add_toast(
