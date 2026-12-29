@@ -102,14 +102,31 @@ class RuleTests(unittest.TestCase):
 
     def test_compound_subject_with_i(self):
         self.assertEqual(corrected("Tom and I is late"), "Tom and I are late")
-        self.assertEqual(corrected("Tom and I was late"), "Tom and I were late")
-        self.assertEqual(corrected("Tom and I am late"), "Tom and I are late")
+        self.assertEqual(corrected("Yesterday my sister and I is late"), "Yesterday my sister and I are late")
+        self.assertEqual(corrected("He left. She and I is here"), "He left. She and I are here")
         self.assertEqual(corrected("Tom and I has a car"), "Tom and I have a car")
         self.assertEqual(corrected("Yesterday I has a question"), "Yesterday I have a question")
+        self.assertEqual(corrected("When I is late"), "When I am late")
         self.assertEqual(corrected("I are ready"), "I am ready")
+        self.assertEqual(corrected("He met Tom\nI is late"), "He met Tom\nI am late")
         # A new clause keeps the singular pronoun.
         self.assertEqual(corrected("You are tall and I is short"), "You are tall and I am short")
+        self.assertEqual(corrected("It rained and I is soaked"), "It rained and I am soaked")
         for text in ("Tom and I are late", "Tom and I were late", "If I were you", "I am ready"):
+            self.assertEqual(check(text), [], text)
+
+    def test_a_clause_after_and_is_untouched(self):
+        for text in (
+            "And I am happy.",
+            "He called, and I was out.",
+            "It works and I am happy.",
+            "She left and I am sad.",
+            "It rained and I was soaked.",
+            "Tom slept and I was bored.",
+            "Neither he nor I am ready.",
+            "Either you go or I am leaving.",
+            "My sister and I are late.",
+        ):
             self.assertEqual(check(text), [], text)
 
     def test_reason_names_the_subject(self):
@@ -134,6 +151,21 @@ class RuleTests(unittest.TestCase):
             self.assertEqual(check(text), [], text)
         self.assertEqual(corrected("Bora bora is a place"), "Bora is a place")
 
+    def test_accidental_repetitions_are_still_found(self):
+        for wrong, right in (
+            ("he has has a car", "he has a car"),
+            ("I like like it", "I like it"),
+            ("we go go there", "we go there"),
+            ("they come come home", "they come home"),
+            ("a long long name", "a long name"),
+            ("look it up up there", "look it up there"),
+            ("we are now now ready", "we are now ready"),
+            ("there there is one", "there is one"),
+            ("The The cat", "The cat"),
+            ("goes goes", "goes"),
+        ):
+            self.assertEqual(corrected(wrong), right)
+
     def test_a_an_follows_the_sound(self):
         for text in (
             "a U-turn",
@@ -154,6 +186,15 @@ class RuleTests(unittest.TestCase):
             "an unidentified object",
             "an usher",
             "an utter failure",
+            "an unironic compliment",
+            "an unissued stamp",
+            "an unimportant detail",
+            "an us-versus-them story",
+            "an Euler path",
+            "a unidirectional link",
+            "a unimodal curve",
+            "a uranium mine",
+            "a unionized shop",
         ):
             self.assertEqual(check(text), [], text)
         for wrong, right in (

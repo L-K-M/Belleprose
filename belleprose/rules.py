@@ -103,17 +103,26 @@ _CONTRACTION_RE = re.compile(
     r"\b(?:" + "|".join(sorted(_CONTRACTIONS, key=len, reverse=True)) + r")\b", re.I
 )
 
-# Words that may legitimately appear twice in a row: grammar ("had had") and the
-# interjections and echo words of informal writing ("knock knock", "blah blah").
+# Words that may legitimately appear twice in a row: grammar ("had had") and sounds ("knock knock").
 _DOUBLED_OK = {
     "had", "that", "very", "really", "no", "yes", "ha", "bye", "mm", "so",
-    "ho", "hee", "hmm", "knock", "night", "there", "now", "well", "blah", "yada", "choo",
-    "beep", "ring", "go", "come", "hear", "far", "long", "hip", "hey", "la", "doo", "na",
-    "ta", "tom", "pom", "pop", "chop", "kiss", "hug", "love", "joy", "happy", "merry",
-    "bam", "bang", "boom", "zap", "tweet", "quack", "woof", "moo", "meow", "clap", "stomp",
-    "drip", "drop", "splash", "tick", "tock", "zoom", "zip", "crunch", "tap", "giggle",
-    "rumble", "shuffle", "rattle", "trickle", "murmur", "whisper", "chug", "right", "ok", "okay",
-    "like", "up", "please", "sorry", "wait", "look", "yeah", "oh", "ah",
+    "ho", "hee", "hmm", "knock", "blah", "yada", "choo", "beep", "hip", "hey", "la", "doo", "na", "ta",
+    "pom", "bam", "bang", "boom", "zap", "tweet", "quack", "woof", "moo", "meow", "tick", "tock", "chug",
+    "ok", "okay", "yeah", "oh", "ah",
+}
+
+# These are doubled on purpose only when they stand alone: "There there, it will be all right."
+_DOUBLED_ALONE = {
+    "there", "now", "well", "right", "look", "come", "go", "hear", "night", "please", "sorry", "wait",
+    "ring", "tap", "clap", "drip", "kiss", "hug", "chop", "far", "long", "up", "like",
+}
+
+# Two capitalised words in a row are a name ("Bora Bora"), except for words that no name consists of.
+_NOT_A_NAME = {
+    "a", "an", "the", "this", "these", "those", "and", "or", "but", "if", "of", "in", "on", "at", "to",
+    "for", "from", "with", "by", "as", "is", "are", "was", "were", "be", "has", "have", "do", "does",
+    "did", "can", "will", "not", "i", "you", "he", "she", "it", "we", "they", "my", "your", "his",
+    "her", "its", "our", "their", "when", "what", "where", "which", "who", "how", "why", "there",
 }
 
 # Nouns that take a Roman numeral or a letter as a label: "Chapter I is", "the pronoun I is".
@@ -126,54 +135,32 @@ _LABELS = {
     "level", "tier", "rank",
 }
 
-# Sentence openers that may stand before the pronoun: "Yesterday I has a question" is still an error.
+# Words that open a sentence or clause: "Yesterday I has a question" is still an error.
 _OPENERS = {
-    "yesterday", "today", "tomorrow", "yes", "no", "so", "but", "and", "now", "then", "still", "also",
+    "yesterday", "today", "tomorrow", "yes", "no", "so", "but", "and", "or", "now", "then", "still", "also",
     "however", "after", "before", "perhaps", "maybe", "certainly", "actually", "really", "finally",
     "first", "second", "meanwhile", "sometimes", "afterwards", "afterward", "luckily", "unfortunately",
-    "fortunately", "honestly", "frankly", "hopefully", "besides", "otherwise",
+    "fortunately", "honestly", "frankly", "hopefully", "besides", "otherwise", "when", "whenever",
+    "while", "where", "if", "unless", "until", "since", "because", "although", "though", "as", "once",
+    "what", "why", "how", "that", "think", "thinks", "sadly", "obviously", "clearly", "again", "here",
+    "there", "later", "lately", "recently", "usually", "often", "always", "never", "only", "even",
 }
 
-# A word before "and I" that closes a clause: "You are right and I is wrong" has a plain subject.
-_CLAUSE_END = {
-    "is", "are", "was", "were", "am", "be", "been", "being", "has", "have", "had", "do", "does",
-    "did", "can", "could", "will", "would", "shall", "should", "may", "might", "must", "not", "so",
-    "too", "also", "here", "there", "now", "then", "yet", "again", "enough", "alone", "away",
-    "off", "still", "fine", "ok", "okay", "sure", "right", "wrong", "sorry", "glad", "happy",
-    "busy", "tired", "late", "ready", "done", "home", "back", "out", "tall", "short", "hungry",
-    "thirsty", "cold", "warm", "hot", "sick", "ill", "confused", "lost", "stuck", "afraid",
-    "scared", "excited", "bored", "interested", "surprised", "pleased", "proud", "lucky", "free",
-    "single", "married", "guilty", "ahead", "behind", "first", "last", "next", "never",
-    "always", "often", "sometimes", "usually", "just", "going", "coming", "leaving", "staying",
-    "standing", "sitting", "waiting", "trying", "looking", "feeling",
-}
+# "Tom and I is", "my sister and I is": a subject that is clearly complete before "and". In
+# "It rained and I is soaked" a new clause begins instead, so the verb belongs to "I" alone.
+_COMPOUND = re.compile(
+    r"(?:^|[.!?;:,\n(]|\b(?:%s)\b)[ \t]*"
+    r"(?:(?:my|your|his|her|our|their|the)[ \t]+[\w'-]+|he|she|you|they|we|(?-i:[A-Z][\w'-]*))"
+    r"[ \t]+$" % "|".join(sorted(_OPENERS)),
+    re.I,
+)
 
 # a/an is decided by sound; these lists cover the common letter/sound clashes.
 _NEEDS_AN = {"herb"}
 _SILENT_H = ("hour", "honest", "honor", "honour", "heir")
-_NEEDS_A = {
-    "ewe",
-    "university",
-    "unicorn",
-    "union",
-    "unique",
-    "unit",
-    "united",
-    "universal",
-    "universe",
-    "user",
-    "usual",
-    "usually",
-    "utility",
-    "utensil",
-    "european",
-    "eulogy",
-    "euphemism",
-    "one",
-    "once",
-    "ukulele",
-    "ubiquitous",
-}
+_NEEDS_A = {"ewe", "ewes", "ewer", "one", "once"}
+# Both articles are in use, or the word has two pronunciations.
+_EITHER = {"unionized", "unionised", "ushanka"}
 _PARTICIPLE = {
     "went": "gone",
     "came": "come",
@@ -237,73 +224,50 @@ _TYPOS = {
 }
 
 
-def _doubled_ok(word: str) -> bool:
-    # "kiss kiss", "goes goes" and "coming coming" count too.
-    for suffix in ("", "s", "es", "ed", "ing"):
-        if word.endswith(suffix) and word[: len(word) - len(suffix)] in _DOUBLED_OK:
-            return True
-    return False
-
-
 def _repeat(m: re.Match) -> str | None:
-    word = m[1]
-    if word.isdigit() or _doubled_ok(word.lower()):
+    word, low = m[1], m[1].lower()
+    if word.isdigit() or low in _DOUBLED_OK:
         return None
-    second = m[0][len(word) + len(m[2]) :]
-    # Two capitalised words in a row are a name: "a trip to Bora Bora".
-    if word != "I" and word[:1].isupper() and second[:1].isupper():
+    second = m.string[m.end(2) : m.end(2) + len(word)]
+    if low in _DOUBLED_ALONE:
+        before, after = m.string[: m.start()].rstrip(" \t"), m.string[m.end(2) + len(word) :]
+        if (not before or before[-1] in ".!?;:,\n\"'“‘(—–-") and re.match(r"[.!?,;:…\n\"'”’)]|$", after):
+            return None
+    if word[:1].isupper() and second[:1].isupper() and low not in _NOT_A_NAME:
         return None
     return word
 
 
 def _pronoun_i(m: re.Match) -> str | tuple[str, str] | None:
-    """Agreement after I: "I has", "Tom and I is", with a new clause or a label left alone."""
+    """Agreement after I. A label ("Chapter I is") and a correct new clause are left alone."""
     verb = m[3].lower()
-    before = m.string[: m.start()].rstrip()
-    previous = re.search(r"([\w'-]+)$", before)
-    word = previous[1] if previous else ""
-    if word and word.lower() not in {"and", "or", "nor"}:
-        if word.lower() in _LABELS:
+    before = m.string[: m.start()]
+    previous = re.search(r"([\w'-]+)[ \t]+$", before)
+    word = previous[1].lower() if previous else ""
+    joined = word in {"and", "or", "nor"}
+    if word and not joined:
+        if word in _LABELS:
             return None  # "the pronoun I is", "section i is"
-        if word[:1].isupper() and word.lower() not in _OPENERS:
+        if previous[1][:1].isupper() and word not in _OPENERS:
             return None  # "Chapter I is", "Henry I has"
-    compound = False
-    if word.lower() in {"and", "or", "nor"}:
-        earlier = re.search(r"([\w'-]+)[ \t\n]+$", before[: -len(word)])
-        last = earlier[1].lower() if earlier else ""
-        compound = not (last in _CLAUSE_END or last.endswith("ing"))
-    plural = "Use '%s' with a compound subject."
-    expected, reason = {
-        "has": ("have", "Use 'have' with 'I'."),
-        "have": ("have", ""),
-        "is": ("are" if compound else "am", plural % "are" if compound else "Use 'am' with 'I'."),
-        "am": ("are" if compound else "am", plural % "are"),
-        "are": ("are" if compound else "am", plural % "are" if compound else "Use 'am' with 'I'."),
-        "was": ("were" if compound else "was", plural % "were"),
-        "were": ("were", ""),
-    }[verb]
-    if verb == expected:
-        return None
+    if verb == "has":
+        expected, reason = "have", "Use 'have' with 'I'."
+    elif joined and verb == "are":
+        return None  # "My sister and I are late"
+    elif word == "and" and _COMPOUND.search(before[: previous.start()]):
+        expected, reason = "are", "Use 'are' with a compound subject."
+    else:
+        expected, reason = "am", "Use 'am' with 'I'."
     return m[1] + m[2] + _case_like(m[3], expected), reason
 
 
-# "u" and "eu" words that start with the sound "you" take "a". The exceptions start with "uh".
-_NOT_YOU = {"utter", "utterance", "utterly", "uttermost", "utmost", "usher", "ushers", "usherette"}
-
-
-def _you_sound(word: str) -> bool:
-    if word.startswith("eu"):
-        return True
-    if not word.startswith("u") or word in _NOT_YOU:
-        return False
-    if word.startswith("uni"):
-        # a unicycle, an uncle-like "uninformed" or "unidentified"
-        return (
-            len(word) > 3
-            and word[3] not in "nm"
-            and not word.startswith(("unidea", "unident", "unidiom", "unill"))
-        )
-    return word.startswith(("use", "ut", "us", "uk", "ubi"))
+# Words that start with the sound "you" take "a": a unicycle, a user, a utopia, a uranium mine.
+# "un-" before an i ("unironic", "unissued") and "us", "usher", "utter", "utmost" start with "uh".
+_YOU_SOUND = re.compile(
+    r"eu(?!ler)|u(?:"
+    r"ni(?:$|[acfgjkopquvx-]|d(?!ea|en|io)|l(?!l)|mod|mol|nu|s(?!s)|t(?!em))"
+    r"|t(?!t|m)|s[aeu]|k|bi|r[aeiou]|v)"
+)
 
 
 def _article(m: re.Match) -> str | None:
@@ -315,12 +279,12 @@ def _article(m: re.Match) -> str | None:
         or re.fullmatch(r"[A-Za-z](?:-.*)?", word)
     ):
         return None  # acronyms, letter grades and code-like tokens
-    if low.startswith("one-") or _you_sound(low) or low in _NEEDS_A:
+    if low in _EITHER:
+        return None
+    if low.startswith("one-") or low in _NEEDS_A or _YOU_SOUND.match(low):
         expected = "a"
     elif low in _NEEDS_AN or low.startswith(_SILENT_H):
         expected = "an"
-    elif low in _NEEDS_A:
-        expected = "a"
     elif low[0] in "aeiou":
         expected = "an"
     else:
@@ -379,7 +343,7 @@ def _r(pattern: str, repl, reason: str, group: int = 0):
 
 _RULES = (
     # Subject-verb agreement.
-    _r(r"\b(I)(\s+)(is|are|am|was|were|has|have)\b", _pronoun_i, ""),
+    _r(r"\b(I)(\s+)(is|are|has)\b", _pronoun_i, ""),
     _r(
         r"\b(you|we|they)(\s+)(is)\b",
         lambda m: m[1] + m[2] + _case_like(m[3], "are"),
