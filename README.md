@@ -62,6 +62,8 @@ If you used an early Flatpak build, disable and remove `belleprose@adartes.ch` a
 
 Expand **Spelling dictionaries**, turn on the languages you write in and click **Save**. A word passes if any selected dictionary recognizes it. Turn all dictionaries off to disable spelling. **English grammar** works independently. Upgrading keeps your previous dictionary or your choice to turn spelling off.
 
+Add names and terms under **Always ignored words** so that spelling and English grammar skip them. Model suggestions can still mention them.
+
 English (US) is included as a dependency. For German or Swiss German, install the dictionaries, reopen Belleprose and select them alongside English.
 
 - On Fedora, use `sudo dnf install hunspell-de`.
@@ -86,7 +88,7 @@ Sign out and back in. Open **Belleprose** to review the existing settings, inclu
 | Super + Alt + R | Rewrite using the selected style |
 | Super + Alt + B | Pause or resume checking for the session |
 
-You can also click **Next** to review other suggestions. A model shortcut checks selected text if present, otherwise the sentence at the cursor. Select up to 1,200 characters. If a field has just gained focus, type or move the caret once so the application sends an accessibility event.
+You can also click **Next** to review other suggestions. **Apply all** applies every suggestion in the popup except distant dictionary guesses, which stay underlined because the word may be a name. A model shortcut checks selected text if present, otherwise the sentence at the cursor. Select up to 1,200 characters. If a field has just gained focus, type or move the caret once so the application sends an accessibility event.
 
 ## Optional language models
 
