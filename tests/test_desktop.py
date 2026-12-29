@@ -102,6 +102,22 @@ class DesktopTests(unittest.TestCase):
                 field.snapshot()
             field.count.assert_not_called()
 
+    def test_modern_credential_terms_deny_before_reading(self):
+        for value in ("passkey", "CVV", "CVC", "security code", "verification code", "2FA", "SSN"):
+            field = self.field(attributes={"label": value})
+            field.count = Mock()
+            with self.assertRaises(ValueError, msg=value):
+                field.snapshot()
+            field.count.assert_not_called()
+
+        for name in ("Passkey", "Card security code", "Social security number"):
+            field = self.field()
+            field.node.get_name.return_value = name
+            field.count = Mock()
+            with self.assertRaises(ValueError, msg=name):
+                field.snapshot()
+            field.count.assert_not_called()
+
     def test_shell_owner_is_required(self):
         daemon = Service.__new__(Service)
         daemon.shell = ":1.42"
@@ -132,6 +148,7 @@ class DesktopTests(unittest.TestCase):
         daemon.publish, daemon.reset = Mock(), Mock()
         future = Future()
         future.set_result([Edit(0, 5, "wow", "Test.", "model")])
+        daemon.futures = {"model": future}
         daemon.complete(1, "model", future, True)
         daemon.reset.assert_called_once()
         daemon.publish.assert_not_called()
@@ -166,6 +183,7 @@ class DesktopTests(unittest.TestCase):
         daemon.shell, daemon.node, daemon.listening = "", object(), True
         daemon.edits, daemon.originals, daemon.ignored, daemon.keep, daemon.hint = [], {}, [], [], None
         daemon.futures, daemon.timers, daemon.last_update = {}, {}, None
+        daemon.message, daemon.opened = "", False
         daemon.cancelled = threading.Event()
         daemon.submit, daemon.publish, daemon.reset = Mock(), Mock(), Mock()
         return daemon
@@ -176,6 +194,7 @@ class DesktopTests(unittest.TestCase):
         daemon.edits, daemon.originals = [local], {local: "teh"}
         future = Future()
         future.set_result([Edit(0, 5, "I have", "Agreement.", "model")])
+        daemon.futures["model"] = future
         daemon.complete(1, "model", future, True)
         self.assertEqual([(e.kind, e.start) for e in daemon.edits], [("model", 0), ("grammar", 6)])
         self.assertEqual(daemon.originals[daemon.edits[0]], "I has")
@@ -186,6 +205,7 @@ class DesktopTests(unittest.TestCase):
         daemon.edits = [Edit(6, 9, "the", "Fix the misspelling 'teh'.", "grammar")]
         future = Future()
         future.set_exception(ValueError("The model did not answer for 25 seconds."))
+        daemon.futures["model"] = future
         daemon.complete(1, "model", future, True)
         self.assertEqual([e.replacement for e in daemon.edits], ["the"])
         daemon.publish.assert_called_once_with("The model did not answer for 25 seconds.", True)
@@ -196,6 +216,48 @@ class DesktopTests(unittest.TestCase):
         daemon.action("check", 0, 0)
         daemon.reset.assert_not_called()
         daemon.check.assert_called_once_with("check")
+
+    def test_a_new_model_check_replaces_the_last_one(self):
+        daemon = self.session()
+        daemon.check = Mock()
+        local, waiting, stop = Future(), Future(), daemon.cancelled
+        daemon.futures = {"local": local, "model": waiting}
+        daemon.timers = {"automatic": 11, "read": 12}
+        with patch("belleprose.service.GLib.source_remove") as remove:
+            daemon.action("check", 0, 0)
+        self.assertTrue(stop.is_set() and waiting.cancelled())
+        self.assertFalse(daemon.cancelled.is_set() or local.cancelled())
+        remove.assert_called_once_with(11)
+        self.assertEqual(daemon.timers, {"read": 12})
+        daemon.check.assert_called_once_with("check")
+
+    def test_an_answer_to_a_replaced_check_is_dropped(self):
+        daemon = self.session()
+        running = Future()
+        running.set_running_or_notify_cancel()  # already under way: cancel() has no effect
+        daemon.futures = {"model": running}
+        daemon.supersede()
+        running.set_result([Edit(0, 5, "I have", "Agreement.", "model")])
+        daemon.complete(1, "model", running, True)
+        self.assertEqual(daemon.edits, [])
+        daemon.publish.assert_not_called()
+
+    def test_a_manual_check_leaves_no_automatic_one_behind(self):
+        daemon = self.session()
+        daemon.ask, daemon.changed = Mock(), True
+        daemon.check("check")
+        self.assertFalse(daemon.changed)
+        daemon.ask.assert_called_once_with("check")
+
+    def test_local_results_leave_the_progress_message_alone(self):
+        daemon = self.session()
+        daemon.message, daemon.opened = "Checking…", True
+        future = Future()
+        future.set_result([Edit(6, 9, "the", "Fix the misspelling 'teh'.", "grammar")])
+        daemon.futures["local"] = future
+        daemon.complete(1, "local", future, False)
+        self.assertEqual([e.replacement for e in daemon.edits], ["the"])
+        daemon.publish.assert_called_once_with("Checking…", True)
 
     def test_check_drops_suggestions_whose_words_changed(self):
         # The suggestions were made for "I has teh pen."; the first two words changed since.
@@ -235,7 +297,7 @@ class DesktopTests(unittest.TestCase):
         daemon.action("dismiss", 7, 0)
         daemon.reset.assert_not_called()
         daemon.publish.assert_called_once_with()
-        self.assertEqual(daemon.revision, 2)
+        self.assertEqual(daemon.revision, 1)  # the popup may already show one of them
         self.assertTrue(stop.is_set())
         self.assertEqual([e.replacement for e in daemon.edits], ["the"])
         # Without suggestions a dismissal is a full reset.
