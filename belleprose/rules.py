@@ -224,6 +224,10 @@ _TYPOS = {
 }
 
 
+def _breaks(space: str) -> int:
+    return len(re.findall(r"\r\n?|[\n\u2028\u2029]", space))
+
+
 def _repeat(m: re.Match) -> str | None:
     word, low = m[1], m[1].lower()
     if word.isdigit() or low in _DOUBLED_OK:
@@ -235,7 +239,9 @@ def _repeat(m: re.Match) -> str | None:
             return None
     if word[:1].isupper() and second[:1].isupper() and low not in _NOT_A_NAME:
         return None
-    return word
+    # One of the two gaps goes away with the word. Keep the one that separates lines or paragraphs.
+    after = m[3] or ""
+    return word + (m[2] if after and _breaks(m[2]) > _breaks(after) else after)
 
 
 def _pronoun_i(m: re.Match) -> str | tuple[str, str] | None:
@@ -365,7 +371,7 @@ _RULES = (
         "Use 'is' with a singular third-person subject.",
     ),
     # Repeated words, including across arbitrary whitespace.
-    _r(r"(?<![\w-])(\w+)(\s+)\1\b(?![\w-])", _repeat, "Remove the repeated word."),
+    _r(r"(?<![\w-])(\w+)(\s+)\1\b(?![\w-])(\s+)?", _repeat, "Remove the repeated word."),
     # Articles.
     _r(
         r"\b(a|an)([ \t]+)([A-Za-z][A-Za-z'-]*)",
@@ -424,6 +430,8 @@ def check(text: str, known_elsewhere=None) -> list[Edit]:
             start, end = m.span(group)
             if value is None or start == end:
                 continue
+            while value[-1:].isspace() and end > start and value[-1] == text[end - 1]:
+                value, end = value[:-1], end - 1  # don't replace whitespace that stays the same
             # German "im" and "an der", for example, can look like English
             # contraction or article errors. Check the entire match, never
             # just the replacement span of a multi-word grammar rule.

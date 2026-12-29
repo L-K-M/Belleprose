@@ -35,7 +35,18 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(corrected("We we went home"), "We went home")
         self.assertEqual(corrected("word  word"), "word")
         self.assertEqual(corrected("word\n\nword"), "word")
+        self.assertEqual(corrected("word\n\nword cat"), "word\n\ncat")
+        self.assertEqual(corrected("word word\n\nnext"), "word\n\nnext")
+        self.assertEqual(corrected("word\nword\n\nnext"), "word\n\nnext")
+        self.assertEqual(corrected("word\n\nword\nnext"), "word\n\nnext")
+        self.assertEqual(corrected("word\nword\n  next"), "word\n  next")
+        self.assertEqual(corrected("word\r\n\r\nword cat"), "word\r\n\r\ncat")
+        self.assertEqual(corrected("word word  next"), "word  next")
         self.assertEqual(corrected("I I am here"), "I am here")
+
+    def test_repeated_word_edit_leaves_the_following_space_alone(self):
+        text = "see the the cat"
+        self.assertEqual([(text[e.start : e.end], e.replacement) for e in check(text)], [("the the", "the")])
 
     def test_valid_doubled_words_untouched(self):
         for text in ("that that idea", "he had had enough", "very very good", "no no"):
