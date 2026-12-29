@@ -110,7 +110,7 @@ def plain(word):
 
 
 def ranked(word, choices, known, limit=5):
-    """Order dictionary suggestions and keep the five worth offering.
+    """Order dictionary suggestions, keep the five worth offering and tell whether they are close.
 
     Hunspell's own order is the base. Three kinds of suggestion move to the front: the word in other
     capitals or with ß for ss ("English", "groß"), the word with its accents removed and the word
@@ -160,13 +160,13 @@ def ranked(word, choices, known, limit=5):
         for (_, edits, _, _), choice in scored
         if edits <= far and "-" not in choice and (" " not in choice or split_ok(choice))
     ]
-    return close[:limit] or [choice for _, choice in scored[:1]]
+    return (close[:limit], True) if close else ([choice for _, choice in scored[:1]], False)
 
 
 def suggestions(word, dictionaries):
-    """Up to five replacements for a misspelled word, best first."""
+    """Up to five replacements for a misspelled word, best first, and whether they are close to it."""
     if any(dictionary.check(word) for dictionary in dictionaries):
-        return []
+        return [], True
     choices = [choice for dictionary in dictionaries for choice in dictionary.suggest(word)]
 
     def known(part):
@@ -250,9 +250,10 @@ def local(snapshot, settings, dictionaries):
                 continue
             if any(a < m.end() and m.start() < b for a, b in protected):
                 continue
-            options = suggestions(word, dictionaries)
+            options, close = suggestions(word, dictionaries)
             if options:
-                edit = Edit(*m.span(), options[0], "", "spelling", tuple(options[1:]))
+                reason = "" if close else "The dictionary has no close match."
+                edit = Edit(*m.span(), options[0], reason, "spelling", tuple(options[1:]), close)
                 spelling.append(edit)
             if len(spelling) == 12:
                 break
@@ -265,24 +266,29 @@ def local(snapshot, settings, dictionaries):
     ]
 
 
-def apply(field, snapshot, edit):
-    """Insert first. Never delete the original after a rejected or truncated insertion."""
-    if field.snapshot() != snapshot:
-        raise ValueError(STALE)
+def _holds(field, snapshot, text):
+    """The window that the snapshot covers contains exactly this text, wherever the caret is now."""
+    return (
+        field.allowed()
+        and field.count() == snapshot.total + len(text) - len(snapshot.text)
+        and field.read(snapshot.offset, snapshot.offset + len(text)) == text
+    )
+
+
+def _swap(field, snapshot, text, edit):
+    """Replace one span and return the new text of the window. The caller has checked ``text``.
+
+    Insert first. Never delete the original after a rejected or truncated insertion.
+    """
     a, b = edit.start, edit.end
     start, end = a - snapshot.offset, b - snapshot.offset
-    if not (0 <= start < end <= len(snapshot.text)) or not edit.replacement:
+    if not (0 <= start < end <= len(text)) or not edit.replacement:
         raise ValueError(STALE)
-    before, after = snapshot.text[:start], snapshot.text[end:]
-    inserted = snapshot.text[:end] + edit.replacement + after
-    n = len(edit.replacement)
+    before, after = text[:start], text[end:]
+    inserted = text[:end] + edit.replacement + after
 
-    def matches(text):
-        return (
-            field.allowed()
-            and field.count() == snapshot.total + len(text) - len(snapshot.text)
-            and field.read(snapshot.offset, snapshot.offset + len(text)) == text
-        )
+    def matches(expected):
+        return _holds(field, snapshot, expected)
 
     def wait_for(expected, previous):
         # Firefox returns from EditableText before its AT-SPI text cache catches
@@ -300,16 +306,56 @@ def apply(field, snapshot, edit):
     field.insert(b, edit.replacement)
     result = before + edit.replacement + after
     if not matches(result):
-        wait_for(inserted, snapshot.text)
+        wait_for(inserted, text)
         if not matches(inserted):
             raise ValueError(PARTIAL)
         field.delete(a, b)
         wait_for(result, inserted)
     if not matches(result):
         raise ValueError(PARTIAL)
+    return result
+
+
+def apply(field, snapshot, edit):
+    """Apply one edit to the field the snapshot was taken from."""
+    apply_all(field, snapshot, [edit])
+
+
+def apply_all(field, snapshot, edits):
+    """Apply edits that do not overlap, each with the same checks as a single one.
+
+    They go from the last to the first, so the offsets of the remaining ones stay valid. The caret
+    moves once, at the end. Until then every step is checked against the range of the snapshot and
+    not against a new one: that would follow the caret and cover other text in a long field.
+    """
+    if field.snapshot() != snapshot:
+        raise ValueError(STALE)
+    ordered = sorted(edits, key=lambda e: e.start)
+    if any(later.start < earlier.end for earlier, later in zip(ordered, ordered[1:])):
+        raise ValueError("The suggestions overlap. Apply them one by one.")
+    limit = snapshot.offset + len(snapshot.text)
+    if any(not snapshot.offset <= e.start < e.end <= limit or not e.replacement for e in ordered):
+        raise ValueError(STALE)
+    if not ordered:
+        return
+    text = snapshot.text
+    for done, edit in enumerate(reversed(ordered)):
+        try:
+            if done and not _holds(field, snapshot, text):
+                raise ValueError(STALE)
+            text = _swap(field, snapshot, text, edit)
+        except ValueError as exc:
+            if not done:
+                raise
+            raise ValueError(f"Changed {done} of {len(ordered)} places. {exc}") from None
+
+    def moved(position):
+        earlier = (e for e in ordered if e.end <= position)
+        return position + sum(len(e.replacement) - (e.end - e.start) for e in earlier)
+
     caret = snapshot.caret
-    if snapshot.selection or a < caret < b:
-        caret = a + n
-    elif caret >= b:
-        caret += n - (b - a)
-    field.move(caret)
+    around = [e for e in ordered if e.start < caret < e.end]
+    if snapshot.selection:
+        around = ordered[-1:]
+    # Inside a replaced span the old position means nothing, so the caret goes to its end.
+    field.move(moved(around[0].start) + len(around[0].replacement) if around else moved(caret))

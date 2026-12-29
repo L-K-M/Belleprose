@@ -255,12 +255,11 @@ export default class Belleprose extends Extension {
         const y = anchor?.y ?? Math.max(frame.y, area.y) + 44 * scale;
         // As wide as its content, up to 366 px and the work area. "max-width" counts the content
         // only: the padding and border of .belleprose-sheet take 30 px.
-        const limit = Math.min(336, area.width / scale - 46);
+        let room = Math.min(336 * scale, area.width - 46 * scale);
         let card;
         if (this._open) {
             card = this._card(this._noticeOnly ? null : items[this._index],
-                this._noticeOnly ? message : '', items.length);
-            card.style = 'max-width: ' + limit + 'px;';
+                this._noticeOnly ? message : '', items);
         } else {
             const accessibleName = message ? 'Show message' : items.length === 1
                 ? 'Review 1 suggestion' : `Review ${items.length} suggestions`;
@@ -269,10 +268,16 @@ export default class Belleprose extends Extension {
             card.connect('clicked', () => this._action('review'));
         }
         this._place(card, 0, 0);
+        if (this._open) {
+            // Large system text makes the buttons wider. They must not stick out of the card.
+            const buttons = card.get_last_child().get_preferred_width(-1)[1];
+            room = Math.min(Math.max(room, buttons), area.width - 46 * scale);
+            card.style = 'max-width: ' + Math.ceil(room / scale) + 'px;';
+        }
         if (card._options) {
             // The row of further spellings keeps to the card's width; the first ones are the closest.
             while (card._options.get_n_children() > 1 &&
-                card._options.get_preferred_width(-1)[1] > limit * scale)
+                card._options.get_preferred_width(-1)[1] > room)
                 card._options.get_last_child().destroy();
         }
         const width = card.get_preferred_width(-1)[1];
@@ -290,7 +295,8 @@ export default class Belleprose extends Extension {
         }
     }
 
-    _card(item, message, total) {
+    _card(item, message, items) {
+        const total = items.length;
         // The Shell's own popover and notification-button styles keep the card in step with the
         // system style, light or dark, and with the accent colour.
         const sheet = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL,
@@ -331,6 +337,9 @@ export default class Belleprose extends Extension {
             row.add_child(button('Ignore', () => this._action('ignore')));
             if (total > 1)
                 row.add_child(button('Next', () => this._action('review')));
+            // Leaves distant dictionary guesses alone, so it needs at least two others.
+            if (items.filter(other => other.sure).length > 1)
+                row.add_child(button('Apply all', () => this._action('apply_all')));
         } else if (!message.endsWith('…')) {
             row.add_child(button('Settings', () => {
                 Gio.DesktopAppInfo.new('ch.lkmc.Belleprose.desktop')?.launch([], null);

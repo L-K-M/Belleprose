@@ -21,7 +21,7 @@ class FakeField:
         return self.focus
 
     def snapshot(self):
-        return replace(SNAP, text=self.value[42:], caret=self.caret)
+        return replace(SNAP, text=self.value[42:], caret=self.caret, total=len(self.value))
 
     def count(self):
         return len(self.value)
@@ -38,6 +38,18 @@ class FakeField:
 
     def move(self, pos):
         self.caret = pos
+
+
+class WindowField(FakeField):
+    """Like the real field: a snapshot covers 1,250 characters around the caret, so it moves with it."""
+
+    def __init__(self, value, caret):
+        super().__init__()
+        self.value, self.caret = value, caret
+
+    def snapshot(self):
+        start, end = max(0, self.caret - 1250), min(len(self.value), self.caret + 1250)
+        return engine.Snapshot(self.value[start:end], start, len(self.value), self.caret)
 
 
 class EngineTests(unittest.TestCase):
@@ -100,6 +112,78 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(field.value, original.replace("I has", "I have"))
         self.assertEqual(field.deletions, [(50, 55)])
         self.assertEqual(field.caret, 63)
+
+    def test_apply_all_goes_from_the_last_edit_to_the_first(self):
+        field = FakeField()
+        original = field.value
+        edits = [CHANGE, Edit(66, 69, "Everything", "Wordier.", "spelling")]
+        engine.apply_all(field, SNAP, edits)
+        expected = original.replace("I has", "I have").replace("All done", "Everything done")
+        self.assertEqual(field.value, expected)
+        self.assertEqual(field.deletions, [(66, 69), (50, 55)])
+        self.assertEqual(field.caret, 63)  # between the two edits: moved by the first one only
+
+    def test_apply_all_works_wherever_the_caret_is_in_a_long_field(self):
+        text = "".join(f"I has {n:03} teh. " for n in range(200))
+        self.assertEqual(len(text), 3000)
+        for caret in (0, 1200, 1252, 1500, 2900, 3000):
+            field = WindowField(text, caret)
+            snapshot = field.snapshot()
+            edits = engine.local(snapshot, Settings(), ())[:8]
+            self.assertEqual(len(edits), 8)
+            engine.apply_all(field, snapshot, edits)
+            expected = text
+            for edit in reversed(edits):
+                expected = expected[: edit.start] + edit.replacement + expected[edit.end :]
+            self.assertEqual(field.value, expected, caret)
+            if caret >= edits[-1].end:  # the caret stays in front of the same words
+                self.assertEqual(field.value[field.caret :], text[caret:], caret)
+
+    def test_apply_all_puts_the_caret_after_the_word_it_was_in(self):
+        for caret, selection, expected in ((52, None, 56), (67, None, 77), (62, (50, 72), 77), (69, None, 77)):
+            field = FakeField()
+            field.caret = caret
+            snapshot = replace(SNAP, caret=caret, selection=selection)
+            field.snapshot = lambda: snapshot
+            engine.apply_all(field, snapshot, [CHANGE, Edit(66, 69, "Everything", "Wordier.", "spelling")])
+            self.assertEqual(field.caret, expected, (caret, selection))
+            self.assertIn(field.value[field.caret - 6 : field.caret], ("I have", "ything"))
+
+    def test_apply_all_changes_nothing_when_it_cannot_change_everything(self):
+        for edits, message in (
+            ([CHANGE, Edit(53, 60, "x", "Overlap.", "grammar")], "overlap"),
+            ([CHANGE, Edit(10, 14, "x", "Outside.", "grammar")], "changed"),
+            ([CHANGE, Edit(66, 69, "", "Empty.", "grammar")], "changed"),
+        ):
+            field = FakeField()
+            with self.assertRaisesRegex(ValueError, message):
+                engine.apply_all(field, SNAP, edits)
+            self.assertEqual((field.deletions, field.snapshot()), ([], SNAP))
+        for snapshot in (replace(SNAP, caret=60), replace(SNAP, text="stale")):
+            field = FakeField()
+            with self.assertRaisesRegex(ValueError, "changed"):
+                engine.apply_all(field, snapshot, [CHANGE])
+            self.assertEqual(field.deletions, [])
+        engine.apply_all(FakeField(), SNAP, [])
+
+    def test_apply_all_stops_when_the_text_changes_in_between(self):
+        class TamperingField(FakeField):
+            reads = 0
+
+            def read(self, a, b):
+                seen = super().read(a, b)
+                self.reads += bool(self.deletions)
+                if self.reads == 2:  # both checks after the first replacement have passed
+                    self.value = self.value[:-1] + "?"
+                return seen
+
+        field = TamperingField()
+        edits = [CHANGE, Edit(66, 69, "Everything", "Wordier.", "spelling")]
+        with self.assertRaisesRegex(ValueError, "^Changed 1 of 2 places. The text changed"):
+            engine.apply_all(field, SNAP, edits)
+        self.assertEqual(field.deletions, [(66, 69)])
+        self.assertIn("I has", field.value)
+        self.assertTrue(field.value.endswith("?"))
 
     def test_stale_or_changed_caret(self):
         field = FakeField()

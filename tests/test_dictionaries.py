@@ -154,6 +154,8 @@ class DictionaryEngineTests(unittest.TestCase):
             [(e.replacement, e.options) for e in edits],
             [("Rubbernecks", ()), ("language", ()), ("ich habe", ())],
         )
+        self.assertEqual([e.sure for e in edits], [False, True, False])
+        self.assertEqual([bool(e.reason) for e in edits], [True, False, True])
 
     def test_protected_spans_are_skipped(self):
         dictionary = FakeDictionary(suggestions={"teh": ["the"]})

@@ -395,6 +395,19 @@ class Service:
             self.ignored = engine.shifted(self.ignored, edit)
             self.reset()
             self.later("read", 300, self.check)
+        elif command == "apply_all":
+            # Distant guesses stay marked for a look: the word may well be a name.
+            edits = [e for e in self.edits if e.sure]
+            try:
+                engine.apply_all(self.field(), self.snapshot, edits)
+            except (GLib.Error, ValueError, RuntimeError) as exc:
+                self.reset()
+                self.publish(str(exc) if type(exc) is ValueError else engine.PARTIAL, True)
+                return
+            for edit in sorted(edits, key=lambda e: e.start, reverse=True):
+                self.ignored = engine.shifted(self.ignored, edit)
+            self.reset()
+            self.later("read", 300, self.check)
 
     def refresh(self):
         prefs = current_settings()
@@ -435,6 +448,7 @@ class Service:
                         kind=e.kind,
                         rect=field.rect(e),
                         options=list(e.options),
+                        sure=e.sure,
                     )
                 )
         key = self.revision, tuple(self.edits)

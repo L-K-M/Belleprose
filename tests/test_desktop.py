@@ -381,6 +381,28 @@ class DesktopTests(unittest.TestCase):
                 self.assertEqual(apply.call_args.args[2].replacement, "report")
             self.assertEqual(apply.call_count, 5)
 
+    def test_apply_all_leaves_distant_guesses_and_moves_ignored_words(self):
+        daemon = self.session("I has kubernetes teh pen.")
+        guess = Edit(6, 16, "Rubbernecks", "", "spelling", sure=False)
+        daemon.edits = [Edit(17, 20, "the", "", "spelling"), guess, Edit(0, 5, "I have", "", "grammar")]
+        daemon.ignored, daemon.later = [(21, "pen")], Mock()
+        with patch("belleprose.service.engine.apply_all") as apply_all:
+            daemon.action("apply_all", 6, 0)
+            apply_all.assert_not_called()  # an outdated popup
+            daemon.action("apply_all", 7, 0)
+        self.assertEqual([e.replacement for e in apply_all.call_args.args[2]], ["the", "I have"])
+        self.assertEqual(daemon.ignored, [(22, "pen")])
+        daemon.reset.assert_called_once_with()
+        daemon.later.assert_called_once_with("read", 300, daemon.check)
+
+    def test_failed_apply_all_says_how_far_it_came(self):
+        daemon = self.session()
+        daemon.edits = [Edit(6, 9, "the", "", "spelling")]
+        with patch("belleprose.service.engine.apply_all", side_effect=ValueError("Changed 1 of 2 places.")):
+            daemon.action("apply_all", 7, 0)
+        daemon.reset.assert_called_once_with()
+        daemon.publish.assert_called_once_with("Changed 1 of 2 places.", True)
+
     def test_update_carries_the_alternative_spellings(self):
         import json
 

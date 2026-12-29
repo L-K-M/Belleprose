@@ -11,3 +11,4 @@ class Edit:
     reason: str
     kind: str
     options: tuple[str, ...] = ()  # further replacements, best first after ``replacement``
+    sure: bool = True  # False for a distant guess, which "Apply all" leaves alone
