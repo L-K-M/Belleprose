@@ -174,6 +174,22 @@ _TYPOS = {
     "tomorow": "tomorrow",
     "becuase": "because",
     "comitted": "committed",
+    "beleif": "belief",
+    "collegue": "colleague",
+    "comming": "coming",
+    "existance": "existence",
+    "independant": "independent",
+    "occassion": "occasion",
+    "recieved": "received",
+    "refering": "referring",
+    "rythm": "rhythm",
+    "tendancy": "tendency",
+    "truely": "truly",
+    "vaccuum": "vacuum",
+    "wich": "which",
+    # Deliberately absent: "calender" (the roller machine is a valid word),
+    # "publically" and "supercede" (dictionary-listed variants). Replacing
+    # those unconditionally would corrupt correct text.
 }
 
 
