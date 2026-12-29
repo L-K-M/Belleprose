@@ -41,7 +41,10 @@ class Snapshot:
                 end == len(self.text) and self.offset + end < self.total
             ):
                 raise ValueError("Select a shorter passage to check.")
-        if start < 0 or end > len(self.text) or end - start > LIMIT:
+        if start < 0 or end > len(self.text):
+            # The selection reaches past the text window read around the caret.
+            raise ValueError("Select a shorter passage to check.")
+        if end - start > LIMIT:
             raise ValueError("Select up to 1,200 characters.")
         part = self.text[start:end]
         if not part.strip():

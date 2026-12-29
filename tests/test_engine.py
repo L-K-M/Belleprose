@@ -56,6 +56,17 @@ class EngineTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 snap.scope()
 
+    def test_selection_past_the_window_is_not_a_length_error(self):
+        # A selection that merely sticks out of the ±1250-char read window is
+        # short enough; it must not claim the 1,200-character limit was exceeded.
+        text = "x" * 3000
+        past = engine.Snapshot(text, 1000, 4000, 2500, selection=(500, 3500))
+        with self.assertRaisesRegex(ValueError, "shorter passage"):
+            past.scope()
+        long = engine.Snapshot(text, 0, 3000, 1500, selection=(0, 1500))
+        with self.assertRaisesRegex(ValueError, "1,200 characters"):
+            long.scope()
+
     def test_text_replaced_without_touching_context(self):
         field = FakeField()
         original = field.value
