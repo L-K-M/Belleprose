@@ -55,6 +55,23 @@ class EngineTests(unittest.TestCase):
             engine.Snapshot(trailing, 0, len(trailing), len(trailing)).scope(), (0, "One.")
         )
 
+    def test_scope_after_indented_line_break(self):
+        for separator in ("\n  ", "\r\n\t", "\n \n    ", "  \n  ", "\n\u00a0"):
+            with self.subTest(separator=separator):
+                first, second = "Café 🕊.", "Check this line."
+                text = first + separator + second
+                start = len(first + separator)
+                snap = engine.Snapshot(text, 0, len(text), start)
+                self.assertEqual(snap.scope(), (start, second))
+                self.assertEqual(replace(snap, caret=start - 1).scope(), (0, first))
+                self.assertEqual(replace(snap, caret=len(text)).scope(), (start, second))
+
+    def test_scope_keeps_absolute_offset_after_a_partial_first_line(self):
+        text = "partial line\n   Next line. Last."
+        start = 300 + text.index("Next")
+        snap = engine.Snapshot(text, 300, 300 + len(text), start)
+        self.assertEqual(snap.scope(), (start, "Next line."))
+
     def test_reject_partial_and_long_selections(self):
         for snap in [
             replace(SNAP, caret=43),

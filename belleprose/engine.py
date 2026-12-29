@@ -9,7 +9,9 @@ from . import rules
 from .model import LIMIT
 from .types import Edit
 
-BOUNDARY = re.compile(r"(?<=[.!?。！？])[ \t]+|\n+")
+# Keep a line break and its indentation in one separator so its end
+# is the first character of the next sentence.
+BOUNDARY = re.compile(r"(?<=[.!?。！？])\s+|[\r\n]\s*")
 WORD = re.compile(r"(?<![\w'-])[^\W\d_]+(?:['’][^\W\d_]+)?(?![\w'-])")
 STALE = "The text changed. Check it again."
 PARTIAL = "Couldn’t verify the change. Check the field and undo if needed."
