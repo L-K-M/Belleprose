@@ -196,6 +196,39 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(corrected("I recieve mail"), "I receive mail")
         self.assertEqual(corrected("seperate rooms"), "separate rooms")
 
+    def test_more_common_typos(self):
+        for wrong, right in (
+            ("collegue", "colleague"),
+            ("comming", "coming"),
+            ("existance", "existence"),
+            ("independant", "independent"),
+            ("occassion", "occasion"),
+            ("recieved", "received"),
+            ("refering", "referring"),
+            ("rythm", "rhythm"),
+            ("tendancy", "tendency"),
+            ("truely", "truly"),
+            ("vaccuum", "vacuum"),
+            ("wich", "which"),
+            ("beleif", "belief"),
+        ):
+            self.assertEqual(corrected(f"the {wrong} here"), f"the {right} here", wrong)
+        self.assertEqual(corrected("Wich one?"), "Which one?")
+        # "wich" inside "sandwich" must not match.
+        self.assertEqual(check("a sandwich please"), [])
+
+    def test_valid_or_variant_words_are_not_typos(self):
+        # "calender" (the roller machine), "publically" and "supercede" are
+        # valid or dictionary-listed words; an unconditional replacement
+        # would corrupt correct text.
+        for text in (
+            "the calender smooths the paper",
+            "Calender rolls shape steel",
+            "publically available records",
+            "she will supercede him as chair",
+        ):
+            self.assertEqual(check(text), [], text)
+
     def test_edits_are_sorted_and_non_overlapping(self):
         text = "I has teh cat , and she have alot"
         edits = check(text)
@@ -234,6 +267,18 @@ class RuleTests(unittest.TestCase):
             "check the snake_case_name",
         ):
             self.assertEqual(check(text), [], text)
+
+    def test_markdown_fenced_code_untouched(self):
+        for text in (
+            "```python\nI has teh code\n```",
+            "~~~\nI has teh code\n~~~",
+            "````\nI has teh code\n````",
+            "~~~\nI has teh code",
+        ):
+            self.assertEqual(check(text), [], text)
+
+        text = "pre\n~~~\nI has teh code\n~~~\nI has post"
+        self.assertEqual([(e.start, e.replacement) for e in check(text)], [(27, "I have")])
 
     def test_quoted_text_untouched(self):
         for text in (

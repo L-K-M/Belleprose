@@ -2,6 +2,7 @@
 
 import re
 import time
+import unicodedata
 from dataclasses import dataclass, replace
 from difflib import SequenceMatcher
 
@@ -9,7 +10,9 @@ from . import rules
 from .model import LIMIT
 from .types import Edit
 
-BOUNDARY = re.compile(r"(?<=[.!?。！？])[ \t]+|\n+")
+# Keep a line break and its indentation in one separator so its end
+# is the first character of the next sentence.
+BOUNDARY = re.compile(r"(?<=[.!?。！？])\s+|[\r\n]\s*")
 WORD = re.compile(r"(?<![\w'-])[^\W\d_]+(?:['’][^\W\d_]+)?(?![\w'-])")
 STALE = "The text changed. Check it again."
 PARTIAL = "Couldn’t verify the change. Check the field and undo if needed."
@@ -32,7 +35,10 @@ class Snapshot:
             cursor = self.caret - self.offset
             start, end = 0, len(self.text)
             for boundary in BOUNDARY.finditer(self.text):
-                if boundary.end() <= cursor and self.text[boundary.end() : cursor].strip():
+                at_next_sentence = boundary.end() == cursor and bool(self.text[cursor:].strip())
+                if boundary.end() <= cursor and (
+                    self.text[boundary.end() : cursor].strip() or at_next_sentence
+                ):
                     start = boundary.end()
                 elif boundary.start() >= cursor or boundary.end() >= cursor:
                     end = boundary.start()
@@ -41,7 +47,10 @@ class Snapshot:
                 end == len(self.text) and self.offset + end < self.total
             ):
                 raise ValueError("Select a shorter passage to check.")
-        if start < 0 or end > len(self.text) or end - start > LIMIT:
+        if start < 0 or end > len(self.text):
+            # The selection reaches past the text window read around the caret.
+            raise ValueError("Select a shorter passage to check.")
+        if end - start > LIMIT:
             raise ValueError("Select up to 1,200 characters.")
         part = self.text[start:end]
         if not part.strip():
@@ -82,11 +91,21 @@ def local(snapshot, settings, dictionaries):
     def known_elsewhere(words):
         return any(all(dictionary.check(word) for word in words) for dictionary in others)
 
+    def touches_mark(start, end):
+        # Regex word boundaries split decomposed letters. Skip both fragments
+        # without normalizing the snapshot or moving its character offsets.
+        return (
+            (start > 0 and unicodedata.category(text[start - 1]).startswith("M"))
+            or (end < len(text) and unicodedata.category(text[end]).startswith("M"))
+        )
+
     edits = rules.check(text, known_elsewhere if others else None) if settings.grammar else []
     spelling = []
     if dictionaries:
         protected = rules.protected_spans(text)
         for m in WORD.finditer(text):
+            if touches_mark(*m.span()):
+                continue
             word = m[0]
             if (
                 len(word) < 2
@@ -105,7 +124,8 @@ def local(snapshot, settings, dictionaries):
     return [
         shift(e, snapshot.offset)
         for e in merge(edits, spelling)
-        if (e.start > 0 or snapshot.offset == 0)
+        if not touches_mark(e.start, e.end)
+        and (e.start > 0 or snapshot.offset == 0)
         and (e.end < len(text) or snapshot.offset + len(text) == snapshot.total)
     ]
 
