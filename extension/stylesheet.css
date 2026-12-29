@@ -1,30 +1,37 @@
-.belleprose-sheet {
-  background-color: #252629;
-  color: #fafafa;
-  border: 1px solid rgba(255,255,255,0.2);
-  border-radius: 16px;
-  padding: 14px;
-  spacing: 10px;
-  box-shadow: 0 4px 14px rgba(0,0,0,0.32);
+/* The card uses the Shell's own popover and notification-button classes, so it follows the
+   system style, light or dark, and the accent colour. These rules only arrange it. */
+.belleprose-sheet { padding: 12px 14px; spacing: 12px; }
+.belleprose-copy { spacing: 6px; }
+.belleprose-kind, .belleprose-count { font-size: 0.85em; }
+.belleprose-kind { font-weight: bold; }
+.belleprose-replaced { text-decoration: line-through; }
+.belleprose-proposal { font-weight: bold; font-size: 1.1em; }
+.belleprose-options { spacing: 6px; }
+.belleprose-option, .belleprose-option:hover {
+  padding: 5px 9px;
+  background-color: transparent;
+  border: 1px solid rgba(128,128,128,0.6);
+  font-weight: normal;
 }
-.belleprose-copy { spacing: 7px; }
-.belleprose-original { color: #d2d1d4; }
-.belleprose-proposal { color: #93e8c3; font-weight: bold; font-size: 1.1em; }
-.belleprose-reason { color: #e4e5e6; }
+.belleprose-option:hover { background-color: rgba(128,128,128,0.2); }
 .belleprose-buttons { spacing: 6px; }
-.belleprose-button, .belleprose-badge {
-  border-radius: 9px;
-  padding: 7px 11px;
-  background-color: #424348;
-  color: white;
+.belleprose-close { padding: 6px; border-radius: 12px; }
+.belleprose-close StIcon { icon-size: 16px; }
+.belleprose-accept, .belleprose-accept:hover, .belleprose-accept:active {
+  background-color: -st-accent-color;
+  color: -st-accent-fg-color;
+}
+.belleprose-accept:hover { background-color: st-lighten(-st-accent-color, 8%); }
+.belleprose-accept:active { background-color: st-darken(-st-accent-color, 8%); }
+.belleprose-badge {
+  border-radius: 999px;
+  padding: 5px 10px;
+  background-color: -st-accent-color;
+  color: -st-accent-fg-color;
   font-weight: bold;
 }
-.belleprose-button:hover { background-color: #55565c; }
-.belleprose-button:active { background-color: #343538; }
-.belleprose-accept { background-color: #167758; }
-.belleprose-accept:hover { background-color: #198461; }
-.belleprose-badge { padding: 5px 9px; background-color: #12644e; }
-.belleprose-badge:hover { background-color: #187858; }
+.belleprose-badge:hover { background-color: st-lighten(-st-accent-color, 8%); }
 .belleprose-line { border-radius: 1px; background-color: #007a70; }
 .belleprose-spell { background-color: #d33743; }
-.belleprose-line:hover, .belleprose-selected { background-color: #227de0; }
+.belleprose-hit:hover .belleprose-line,
+.belleprose-hit-selected .belleprose-line { background-color: #227de0; }
