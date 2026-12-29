@@ -1,0 +1,37 @@
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Syntax-check the GNOME Shell extension
+        run: |
+          cp extension/extension.js "$RUNNER_TEMP/extension.mjs"
+          node --check "$RUNNER_TEMP/extension.mjs"
+
+      - name: Test and validate on Fedora 44
+        run: |
+          docker run --rm -i -v "$GITHUB_WORKSPACE:/src:ro" -w /src fedora:44 bash -euo pipefail <<'CHECK'
+          dnf -y --setopt=install_weak_deps=False install python3-gobject gobject-introspection \
+            python3-enchant hunspell-en-US at-spi2-core libadwaita libsecret desktop-file-utils \
+            glib2-devel appstream
+          export PYTHONDONTWRITEBYTECODE=1
+          python3 -m unittest discover -s tests
+          desktop-file-validate data/ch.lkmc.Belleprose.desktop
+          appstreamcli validate --no-net data/ch.lkmc.Belleprose.metainfo.xml
+          schemas=$(mktemp -d)
+          glib-compile-schemas --strict --targetdir="$schemas" extension/schemas
+          CHECK
