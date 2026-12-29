@@ -11,6 +11,14 @@
 .belleprose-original { color: #d2d1d4; }
 .belleprose-proposal { color: #93e8c3; font-weight: bold; font-size: 1.1em; }
 .belleprose-reason { color: #e4e5e6; }
+.belleprose-options { spacing: 6px; }
+.belleprose-option, .belleprose-option:hover {
+  padding: 5px 9px;
+  background-color: transparent;
+  border: 1px solid rgba(255,255,255,0.2);
+  font-weight: normal;
+}
+.belleprose-option:hover { background-color: #424348; }
 .belleprose-buttons { spacing: 6px; }
 .belleprose-button, .belleprose-badge {
   border-radius: 9px;

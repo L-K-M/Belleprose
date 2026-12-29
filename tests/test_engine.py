@@ -164,6 +164,15 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(field.value, "." * 42 + TEXT.replace("I has", "I have"))
         self.assertEqual(field.deletions, [(50, 55)])
 
+    def test_typing_slips_and_accents_are_recognised(self):
+        self.assertTrue(engine.swapped("teh", "the"))
+        self.assertTrue(engine.swapped("recieve", "receive"))
+        self.assertFalse(engine.swapped("helo", "hole"))  # not neighbouring letters
+        self.assertFalse(engine.swapped("teh", "tech"))
+        self.assertEqual([engine.distance("teh", "the"), engine.distance("repor", "roper")], [1, 2])
+        self.assertEqual(engine.plain("naïve"), "naive")
+        self.assertEqual(engine.plain("nai\u0308ve"), "naive")
+
     def test_remaining_edits_move_past_the_applied_one(self):
         text = "I has teh pen."
         edits = [
@@ -183,6 +192,9 @@ class EngineTests(unittest.TestCase):
         # Applying the last edit leaves the earlier ones where they are.
         self.assertEqual([e.start for e, _ in engine.remaining(edits, 2, original)], [0, 6])
         self.assertEqual(engine.remaining(edits, 3, original), [])
+        # Another spelling than the one on screen moves the later edits by its own length.
+        shorter = replace(edits[0], replacement="I've")
+        self.assertEqual([e.start for e, _ in engine.remaining(edits, 0, original, shorter)], [5, 9])
 
     def test_ignored_positions_move_past_the_applied_edit(self):
         applied = Edit(0, 5, "I have", "Agreement.", "model")

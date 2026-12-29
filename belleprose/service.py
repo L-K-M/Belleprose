@@ -3,6 +3,7 @@
 import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from functools import lru_cache
 
 from gi.repository import Gio, GLib
@@ -332,6 +333,11 @@ class Service:
         self.originals = {e: self.original(e.start, e.end) for e in self.edits}
 
     def action(self, command, revision, index):
+        alternative = 0  # "apply:2" takes the second alternative of a spelling suggestion
+        if command.startswith("apply:"):
+            command, _, number = command.partition(":")
+            if number.isdigit():
+                alternative = int(number)
         if command == "dismiss":
             if revision == self.display_id:
                 if self.edits:
@@ -377,13 +383,15 @@ class Service:
             self.publish("", bool(self.edits))
         elif command == "apply":
             edit = self.edits[index]
+            if 0 < alternative <= len(edit.options):
+                edit = replace(edit, replacement=edit.options[alternative - 1])
             try:
                 engine.apply(self.field(), self.snapshot, edit)
             except (GLib.Error, ValueError, RuntimeError) as exc:
                 self.reset()
                 self.publish(str(exc) if type(exc) is ValueError else engine.PARTIAL, True)
                 return
-            self.keep = engine.remaining(self.edits, index, lambda e: self.original(e.start, e.end))
+            self.keep = engine.remaining(self.edits, index, lambda e: self.original(e.start, e.end), edit)
             self.ignored = engine.shifted(self.ignored, edit)
             self.reset()
             self.later("read", 300, self.check)
@@ -426,6 +434,7 @@ class Service:
                         reason=e.reason,
                         kind=e.kind,
                         rect=field.rect(e),
+                        options=list(e.options),
                     )
                 )
         key = self.revision, tuple(self.edits)

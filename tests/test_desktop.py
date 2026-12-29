@@ -320,6 +320,36 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(set(daemon.originals.values()), {"I has", "pen"})
         daemon.publish.assert_called_once_with("", True)
 
+    def spelled(self):
+        daemon = self.session("I repor x")
+        daemon.edits = [Edit(2, 7, "report", "Check the spelling.", "spelling", ("repo", "roper"))]
+        daemon.later = Mock()
+        return daemon
+
+    def test_apply_takes_the_chosen_alternative_spelling(self):
+        daemon = self.spelled()
+        with patch("belleprose.service.engine.apply") as apply:
+            daemon.action("apply:2", 7, 0)
+            self.assertEqual(apply.call_args.args[2].replacement, "roper")
+            # Out of range or not a number: the first suggestion.
+            for command in ("apply:9", "apply:x", "apply:0", "apply"):
+                daemon.action(command, 7, 0)
+                self.assertEqual(apply.call_args.args[2].replacement, "report")
+            self.assertEqual(apply.call_count, 5)
+
+    def test_update_carries_the_alternative_spellings(self):
+        import json
+
+        daemon = self.spelled()
+        daemon.shell, daemon.window, daemon.bus = ":1.5", "5", Mock()
+        daemon.last_update, daemon.paused, daemon.settings = None, False, Settings(enabled=True)
+        daemon.node, daemon.pid = object(), 42
+        daemon.field().rect.return_value = None
+        with patch("belleprose.service.current_settings", return_value=daemon.settings):
+            Service.publish(daemon)
+        update = json.loads(daemon.bus.emit_signal.call_args.args[-1].unpack()[0])
+        self.assertEqual(update["items"][0]["options"], ["repo", "roper"])
+
     def test_focus_loss_clears_session(self):
         daemon = Service.__new__(Service)
         node = object()

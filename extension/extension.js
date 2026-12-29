@@ -147,7 +147,7 @@ export default class Belleprose extends Extension {
             return;
         }
         // A notice hides the suggestions, so there is nothing to apply or ignore.
-        if (['ignore', 'apply'].includes(action) &&
+        if ((action === 'ignore' || action.startsWith('apply')) &&
             (!this._open || this._noticeOnly || !this._state?.items.length))
             return;
         this._call('Action', '(sui)', [action, this._state?.revision ?? 0, this._index]);
@@ -253,6 +253,12 @@ export default class Belleprose extends Extension {
             card.connect('clicked', () => this._action('review'));
         }
         this._place(card, 0, 0);
+        if (card._options) {
+            // The row of further spellings keeps to the card's width; the first ones are the closest.
+            const room = card.width - 32 * scale;
+            while (card._options.get_n_children() > 1 && card._options.get_preferred_width(-1)[1] > room)
+                card._options.get_last_child().destroy();
+        }
         const width = card.get_preferred_width(-1)[1];
         const height = card.get_preferred_height(width)[1];
         const top = y + 7 * scale + height > bottom
@@ -279,6 +285,14 @@ export default class Belleprose extends Extension {
             content.add_child(label(item.old, 'belleprose-original'));
             content.add_child(label(item.new, 'belleprose-proposal'));
             content.add_child(label(item.reason, 'belleprose-reason'));
+            if (item.options?.length) {
+                // Further spellings from the dictionary; each one applies on click.
+                const options = new St.BoxLayout({style_class: 'belleprose-options'});
+                item.options.forEach((option, n) => options.add_child(
+                    button(option, () => this._action('apply:' + (n + 1)), 'belleprose-option')));
+                content.add_child(options);
+                sheet._options = options;
+            }
         }
         const scroll = new St.ScrollView({style: 'max-height: 220px;', overlay_scrollbars: true});
         scroll.set_policy(St.PolicyType.NEVER, St.PolicyType.AUTOMATIC);
