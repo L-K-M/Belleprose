@@ -343,8 +343,8 @@ def _typo(fix: str):
     return replace
 
 
-def _r(pattern: str, repl, reason: str, group: int = 0):
-    return (re.compile(pattern, re.I), repl, reason, group)
+def _r(pattern: str, repl, reason: str, group: int = 0, kind: str = "grammar"):
+    return (re.compile(pattern, re.I), repl, reason, group, kind)
 
 
 _RULES = (
@@ -405,7 +405,7 @@ _RULES = (
         "Add the apostrophe to the contraction.",
     ),
 ) + tuple(
-    _r(r"\b" + typo + r"\b", _typo(fix), "Fix the misspelling '" + typo + "'.")
+    _r(r"\b" + typo + r"\b", _typo(fix), "Fix the misspelling '" + typo + "'.", kind="spelling")
     for typo, fix in _TYPOS.items()
 )
 
@@ -422,7 +422,7 @@ def check(text: str, known_elsewhere=None) -> list[Edit]:
     """Return sorted, non-overlapping grammar/typo edits for *text*."""
     protected = protected_spans(text)
     found: list[Edit] = []
-    for pattern, repl, reason, group in _RULES:
+    for pattern, repl, reason, group, kind in _RULES:
         for m in pattern.finditer(text):
             value = repl(m) if callable(repl) else _case_like(m.group(group), repl)
             if isinstance(value, tuple):
@@ -438,7 +438,7 @@ def check(text: str, known_elsewhere=None) -> list[Edit]:
             if known_elsewhere and (m[0].isalpha() or repl is _article):
                 if known_elsewhere(m[0].split()):
                     continue
-            found.append(Edit(start, end, value, reason, "grammar"))
+            found.append(Edit(start, end, value, reason, kind))
     found = [e for e in found if not _overlaps(e, protected)]
     found.sort(key=lambda e: (e.start, e.end))
     result: list[Edit] = []

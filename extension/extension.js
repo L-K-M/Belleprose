@@ -11,6 +11,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 const BUS = 'ch.lkmc.Belleprose.Service';
 const PATH = '/ch/lkmc/Belleprose';
 const actions = ['review', 'apply', 'ignore', 'check', 'rewrite', 'pause'];
+const kinds = {spelling: 'Spelling', grammar: 'Grammar', model: 'Model', rewrite: 'Rewrite'};
 
 function label(text, style, strength = 1) {
     // The Shell's CSS has no opacity property, so quieter text is set on the actor.
@@ -229,12 +230,19 @@ export default class Belleprose extends Extension {
             if (dx < 0 || dy < 0 || dx + width > frame.width || dy + height > frame.height ||
                 x < area.x || y < area.y || x + width > area.x + area.width || y > area.y + area.height)
                 return;
-            const style = ['belleprose-line', item.kind === 'spelling' ? 'belleprose-spell' : '',
-                this._open && !this._noticeOnly && i === this._index ? 'belleprose-selected' : ''].join(' ');
-            const line = new St.Button({width: Math.max(width, 5), height: 3 * scale,
-                style_class: style, reactive: true, accessible_name: 'Review ' + item.old});
+            // The visible line is thin. Its button reaches a little above and below, centred on it.
+            const thickness = 3 * scale;
+            const [lineWidth, hitWidth] = [Math.max(width, 5), Math.max(width, 12 * scale)];
+            const hitHeight = 11 * scale;
+            const visual = new St.Widget({width: lineWidth, height: thickness,
+                style_class: 'belleprose-line' + (item.kind === 'spelling' ? ' belleprose-spell' : ''),
+                x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER});
+            const line = new St.Button({child: visual, width: hitWidth, height: hitHeight,
+                style_class: 'belleprose-hit' +
+                    (this._open && !this._noticeOnly && i === this._index ? ' belleprose-hit-selected' : ''),
+                reactive: true, accessible_name: 'Review ' + item.old});
             line.connect('clicked', () => this._show(i));
-            this._place(line, x, y);
+            this._place(line, x - (hitWidth - lineWidth) / 2, y - (hitHeight - thickness) / 2);
             if (!this._noticeOnly && i === this._index)
                 anchor = {x, y, height};
             count++;
@@ -254,8 +262,10 @@ export default class Belleprose extends Extension {
                 this._noticeOnly ? message : '', items.length);
             card.style = 'max-width: ' + limit + 'px;';
         } else {
+            const accessibleName = message ? 'Show message' : items.length === 1
+                ? 'Review 1 suggestion' : `Review ${items.length} suggestions`;
             card = new St.Button({label: message ? '!' : String(items.length),
-                style_class: 'belleprose-badge', reactive: true, accessible_name: 'Review suggestions'});
+                style_class: 'belleprose-badge', reactive: true, accessible_name: accessibleName});
             card.connect('clicked', () => this._action('review'));
         }
         this._place(card, 0, 0);
@@ -290,9 +300,18 @@ export default class Belleprose extends Extension {
         if (message)
             content.add_child(label(message, 'belleprose-reason'));
         if (item) {
-            content.add_child(label(item.old, 'belleprose-original', 0.65));
+            const about = new St.BoxLayout();
+            about.add_child(label(kinds[item.kind] ?? 'Suggestion', 'belleprose-kind', 0.65));
+            if (total > 1)
+                about.add_child(new St.Label({text: `${this._index + 1} of ${total}`,
+                    style_class: 'belleprose-count', opacity: Math.round(255 * 0.65)}));
+            content.add_child(about);
+            // A struck-through sentence is hard to compare, so a rewrite only dims the original.
+            content.add_child(label(item.old,
+                item.kind === 'rewrite' ? 'belleprose-original' : 'belleprose-original belleprose-replaced', 0.65));
             content.add_child(label(item.new, 'belleprose-proposal'));
-            content.add_child(label(item.reason, 'belleprose-reason', 0.8));
+            if (item.reason)
+                content.add_child(label(item.reason, 'belleprose-reason', 0.8));
             if (item.options?.length) {
                 // Further spellings from the dictionary; each one applies on click.
                 const options = new St.BoxLayout({style_class: 'belleprose-options'});

@@ -92,7 +92,7 @@ def parse(text, content, rewrite):
                 or len(value) > LIMIT * 2
             ):
                 raise ValueError
-            return [] if value == text else [Edit(0, len(text), value, "Rewrite", "rewrite")]
+            return [] if value == text else [Edit(0, len(text), value, "", "rewrite")]
         items = result["corrections"]
         if not isinstance(items, list) or len(items) > 40:
             raise ValueError

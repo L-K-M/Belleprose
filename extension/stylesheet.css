@@ -2,6 +2,9 @@
    system style, light or dark, and the accent colour. These rules only arrange it. */
 .belleprose-sheet { padding: 12px 14px; spacing: 12px; }
 .belleprose-copy { spacing: 6px; }
+.belleprose-kind, .belleprose-count { font-size: 0.85em; }
+.belleprose-kind { font-weight: bold; }
+.belleprose-replaced { text-decoration: line-through; }
 .belleprose-proposal { font-weight: bold; font-size: 1.1em; }
 .belleprose-options { spacing: 6px; }
 .belleprose-option, .belleprose-option:hover {
@@ -30,4 +33,5 @@
 .belleprose-badge:hover { background-color: st-lighten(-st-accent-color, 8%); }
 .belleprose-line { border-radius: 1px; background-color: #007a70; }
 .belleprose-spell { background-color: #d33743; }
-.belleprose-line:hover, .belleprose-selected { background-color: #227de0; }
+.belleprose-hit:hover .belleprose-line,
+.belleprose-hit-selected .belleprose-line { background-color: #227de0; }
