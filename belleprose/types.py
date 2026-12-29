@@ -10,3 +10,4 @@ class Edit:
     replacement: str
     reason: str
     kind: str
+    options: tuple[str, ...] = ()  # further replacements, best first after ``replacement``
