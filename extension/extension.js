@@ -12,8 +12,10 @@ const BUS = 'ch.lkmc.Belleprose.Service';
 const PATH = '/ch/lkmc/Belleprose';
 const actions = ['review', 'apply', 'ignore', 'check', 'rewrite', 'pause'];
 
-function label(text, style) {
-    const widget = new St.Label({text, style_class: style, x_expand: true});
+function label(text, style, strength = 1) {
+    // The Shell's CSS has no opacity property, so quieter text is set on the actor.
+    const widget = new St.Label({text, style_class: style, x_expand: true,
+        opacity: Math.round(255 * strength)});
     widget.clutter_text.line_wrap = true;
     widget.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
     widget.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
@@ -21,7 +23,8 @@ function label(text, style) {
 }
 
 function button(title, callback, style = '') {
-    const widget = new St.Button({label: title, style_class: 'belleprose-button ' + style,
+    const widget = new St.Button({label: title,
+        style_class: 'notification-button belleprose-button ' + style,
         accessible_name: title, can_focus: false, reactive: true});
     widget.connect('clicked', callback);
     return widget;
@@ -242,11 +245,14 @@ export default class Belleprose extends Extension {
         const bottom = area.y + area.height - 8 * scale;
         const x = anchor?.x ?? Math.min(frame.x + frame.width, right) - 70 * scale;
         const y = anchor?.y ?? Math.max(frame.y, area.y) + 44 * scale;
+        // As wide as its content, up to 366 px and the work area. "max-width" counts the content
+        // only: the padding and border of .belleprose-sheet take 30 px.
+        const limit = Math.min(336, area.width / scale - 46);
         let card;
         if (this._open) {
             card = this._card(this._noticeOnly ? null : items[this._index],
                 this._noticeOnly ? message : '', items.length);
-            card.width = Math.min(366 * scale, area.width - 16 * scale);
+            card.style = 'max-width: ' + limit + 'px;';
         } else {
             card = new St.Button({label: message ? '!' : String(items.length),
                 style_class: 'belleprose-badge', reactive: true, accessible_name: 'Review suggestions'});
@@ -255,8 +261,8 @@ export default class Belleprose extends Extension {
         this._place(card, 0, 0);
         if (card._options) {
             // The row of further spellings keeps to the card's width; the first ones are the closest.
-            const room = card.width - 32 * scale;
-            while (card._options.get_n_children() > 1 && card._options.get_preferred_width(-1)[1] > room)
+            while (card._options.get_n_children() > 1 &&
+                card._options.get_preferred_width(-1)[1] > limit * scale)
                 card._options.get_last_child().destroy();
         }
         const width = card.get_preferred_width(-1)[1];
@@ -275,16 +281,18 @@ export default class Belleprose extends Extension {
     }
 
     _card(item, message, total) {
+        // The Shell's own popover and notification-button styles keep the card in step with the
+        // system style, light or dark, and with the accent colour.
         const sheet = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL,
-            style_class: 'belleprose-sheet', reactive: true});
+            style_class: 'belleprose-sheet popup-menu-content', reactive: true});
         const content = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL,
             style_class: 'belleprose-copy'});
         if (message)
             content.add_child(label(message, 'belleprose-reason'));
         if (item) {
-            content.add_child(label(item.old, 'belleprose-original'));
+            content.add_child(label(item.old, 'belleprose-original', 0.65));
             content.add_child(label(item.new, 'belleprose-proposal'));
-            content.add_child(label(item.reason, 'belleprose-reason'));
+            content.add_child(label(item.reason, 'belleprose-reason', 0.8));
             if (item.options?.length) {
                 // Further spellings from the dictionary; each one applies on click.
                 const options = new St.BoxLayout({style_class: 'belleprose-options'});
@@ -310,7 +318,13 @@ export default class Belleprose extends Extension {
                 this._close();
             }));
         }
-        row.add_child(button('Close', () => this._close()));
+        // Closing sits apart at the end of the row, as an icon, so the row holds only actions.
+        row.add_child(new Clutter.Actor({x_expand: true}));
+        const close = new St.Button({icon_name: 'window-close-symbolic',
+            style_class: 'notification-button belleprose-close', accessible_name: 'Close',
+            can_focus: false, reactive: true});
+        close.connect('clicked', () => this._close());
+        row.add_child(close);
         sheet.add_child(row);
         return sheet;
     }
