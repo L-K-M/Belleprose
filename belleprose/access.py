@@ -10,7 +10,10 @@ from gi.repository import Atspi as A, GLib
 from .engine import Snapshot, STALE
 
 SENSITIVE = re.compile(
-    r"pass(word|code|phrase)|\bpin\b|\botp\b|one.time|credit.card|cc-(num|csc)|secret|private.key", re.I
+    r"pass(word|code|phrase|key)|\bpin\b|\botp\b|one.time|credit.card|cc-(num|csc)"
+    r"|\bcv[vc]\b|security.code|verification.code|auth(entication)?.code|\b2fa\b"
+    r"|\bssn\b|social.security|secret|private.key",
+    re.I,
 )
 ROLES = {A.Role.TEXT, A.Role.ENTRY, A.Role.PARAGRAPH, A.Role.EDITBAR, A.Role.DOCUMENT_TEXT}
 
