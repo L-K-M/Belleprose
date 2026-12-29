@@ -46,6 +46,32 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(replace(SNAP, selection=(52, 55)).scope(), (52, "has"))
         self.assertEqual(engine.local(SNAP, Settings(), ())[0].start, 50)
 
+    def test_caret_at_sentence_start_uses_following_sentence(self):
+        text = "One. Two."
+        self.assertEqual(engine.Snapshot(text, 0, len(text), 5).scope(), (5, "Two."))
+        self.assertEqual(engine.Snapshot(text, 0, len(text), 4).scope(), (0, "One."))
+        trailing = "One. "
+        self.assertEqual(
+            engine.Snapshot(trailing, 0, len(trailing), len(trailing)).scope(), (0, "One.")
+        )
+
+    def test_scope_after_indented_line_break(self):
+        for separator in ("\n  ", "\r\n\t", "\n \n    ", "  \n  ", "\n\u00a0"):
+            with self.subTest(separator=separator):
+                first, second = "Café 🕊.", "Check this line."
+                text = first + separator + second
+                start = len(first + separator)
+                snap = engine.Snapshot(text, 0, len(text), start)
+                self.assertEqual(snap.scope(), (start, second))
+                self.assertEqual(replace(snap, caret=start - 1).scope(), (0, first))
+                self.assertEqual(replace(snap, caret=len(text)).scope(), (start, second))
+
+    def test_scope_keeps_absolute_offset_after_a_partial_first_line(self):
+        text = "partial line\n   Next line. Last."
+        start = 300 + text.index("Next")
+        snap = engine.Snapshot(text, 300, 300 + len(text), start)
+        self.assertEqual(snap.scope(), (start, "Next line."))
+
     def test_reject_partial_and_long_selections(self):
         for snap in [
             replace(SNAP, caret=43),
@@ -55,6 +81,17 @@ class EngineTests(unittest.TestCase):
         ]:
             with self.assertRaises(ValueError):
                 snap.scope()
+
+    def test_selection_past_the_window_is_not_a_length_error(self):
+        # A selection that merely sticks out of the ±1250-char read window is
+        # short enough; it must not claim the 1,200-character limit was exceeded.
+        text = "x" * 3000
+        past = engine.Snapshot(text, 1000, 4000, 2500, selection=(500, 3500))
+        with self.assertRaisesRegex(ValueError, "shorter passage"):
+            past.scope()
+        long = engine.Snapshot(text, 0, 3000, 1500, selection=(0, 1500))
+        with self.assertRaisesRegex(ValueError, "1,200 characters"):
+            long.scope()
 
     def test_text_replaced_without_touching_context(self):
         field = FakeField()
