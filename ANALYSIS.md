@@ -62,6 +62,33 @@ Entry numbers are stable references; numbers omitted below are covered by open P
 - PR #22 `swe-2-1/overlay-usability` — larger invisible underline hit target, kind label
   and count-aware badge accessibility; overlaps parts of PR #8 and PR #12 and should be
   reconciled with them
+- PR #23 `glm-5-4/rules-false-positives` — the offline rules stop flagging correct
+  text: labels before I ("Chapter I is"), compound subjects ("Tom and I is"), echo
+  words ("knock knock", "Bora Bora"), a/an by sound ("a U-turn", "a unilateral
+  decision", "a euthanasia debate", "a UNICEF report"), "on IM", "his wont", names
+  like "Teh Tarik", dot-files. Rewrites `_article` (PR #2) and the typo rule callback
+  (PR #11): merge those one after the other.
+- PR #24 `glm-5-4/provider-timeout-message` — a model that does not answer for 25 s
+  (10 s for model discovery) is reported as slow, not as unreachable; part of #39
+- PR #25 `glm-5-4/keep-suggestions-through-model-checks` — Super+Alt+C keeps the offline
+  underlines and leads with the model's results; Apply hands the other suggestions to the
+  next check at their new positions; a popup with a message is a notice and closing it keeps
+  the underlines; Ignore continues at the next suggestion. Adds `index` and `notice` to the
+  update payload, so #6 should build on it.
+- PR #26 `glm-5-4/spelling-suggestions` — Hunspell's suggestions are ranked and up to four
+  alternatives are listed in the card (`Edit.options`, `Action("apply:n")`); "repor" now
+  offers "report" first. Contains PR #25: merge in that order. Related to #19 and #43.
+- PR #27 `glm-5-4/settings-window-polish` — primary menu with About (overlaps PR #13),
+  "English grammar" subtitle, Escape as a shortcut row, keybinding summaries in the schema,
+  the window closes while a sample request runs, and the exclude button names the typed
+  name (part of #38)
+- PR #28 `glm-5-4/checks-on-pull-requests` — a Checks workflow for every pull request: unit
+  tests on Fedora 44, desktop entry, metainfo, schema, and a syntax check of the extension
+- PR #29 `glm-5-4/card-follows-shell-theme` — the card and badge use the Shell's
+  `popup-menu-content` and `notification-button` classes and the accent colour, follow the
+  light and dark Shell styles, hug their content, and close with an icon. Overlaps PR #4 and
+  the accent idea below; fixes #25. Builds on #26, so merge it last. All seven branches
+  merge cleanly in any order into one tree: 90 tests pass on Fedora 44 with all of them.
 
 ## Performance
 
@@ -75,7 +102,12 @@ Entry numbers are stable references; numbers omitted below are covered by open P
    `settings.json` from disk, and while suggestions are shown re-reads the full field
    snapshot plus recomputes every edit's character extents (~24 synchronous AT-SPI calls
    per publish). The extent recompute is what keeps underlines in sync while scrolling, so
-   cache carefully. Suggested fix: replace the settings poll with a `GFileMonitor` on
+   cache carefully. Measured on Fedora 44 against a GTK 4 field: one call costs
+   0.12–0.25 ms, a full `Field.snapshot()` 4.5 ms and eight `Field.rect()` calls 2.8 ms,
+   so the poll is about 38 D-Bus round trips in each direction, twice a second, while
+   any underline is on screen. `node.get_application().get_name()` alone costs 2.2 ms
+   per call (`access.py` `allowed()`); read it once per node.
+   Suggested fix: replace the settings poll with a `GFileMonitor` on
    `config.PATH` (keep a slow fallback poll).
 4. **Extension redraws everything on window moves** — `extension/extension.js` `_draw()`
    destroys and rebuilds all actors on every `Update` and on every window
@@ -91,7 +123,8 @@ Entry numbers are stable references; numbers omitted below are covered by open P
    Super+Alt+P jumps around the text. Suggested fix: send items in reading order (by
    `start`) plus a `focus` index of the edit nearest the caret; the extension uses it as
    the initial `_index` on revision change. Keeps "closest first" while cycling in reading
-   order. Update the README shortcut description accordingly.
+   order. Update the README shortcut description accordingly. PR #25 already adds an
+   `index` field to the update payload (the position after Ignore); build on that.
 7. **Ignore-all / personal dictionary** — "Ignore" lasts only until focus changes. Add an
    "ignore all occurrences in this field" action and/or `enchant` personal-dictionary
    storage for repeated misspellings.
@@ -179,7 +212,8 @@ rather than repeated; nothing above was removed.
     `extension/extension.js` `_draw()` sets `card.width = min(366*scale, …)` but then
     positions the card using `card.get_preferred_width(-1)[1]` (natural width). On narrow
     work areas the forced width and the placement width disagree. Fix: clamp the natural
-    width and use the same value for `set_position`.
+    width and use the same value for `set_position`. Covered by PR #29: the card takes
+    its natural width under a CSS `max-width`, so the two cannot disagree.
 26. **Offline rules do not span newlines** — `belleprose/rules.py`: the a/an article and
     space-before-punctuation patterns match `[ \t]+` only, so "a\napple" and
     "Hello \n, world" produce no edit. Probably deliberate to avoid joining lines;
@@ -241,11 +275,13 @@ turned out to duplicate concurrent work are cross-referenced there rather than r
 38. **Exclusion picker has no empty state** — filtering installed apps in
     `preferences.py` can leave a blank boxed list, and “Exclude exact name” uses different
     vocabulary from the surrounding “app ID” copy. Add a visible no-matches/loading state
-    and use one precise term.
+    and use one precise term. PR #27 renames the button to the typed name
+    ("Exclude “firefox”"); the empty state is still open.
 39. **Provider setup errors are not actionable enough** — authentication, quota, offline
     server, missing model and model-not-capable failures mostly collapse into generic
     messages. Map common HTTP/provider responses to recovery copy and add local-server
-    setup guidance for Ollama/llama.cpp without auto-downloading anything.
+    setup guidance for Ollama/llama.cpp without auto-downloading anything. PR #24
+    covers the timeout case with its own message.
 40. **First-run setup is not guided** — the user must infer enable → save → possibly sign
     out/in → use Super+Alt+P. Add a compact status/checklist near the top of preferences
     while keeping the expert settings visible; do not turn the window into a wizard.
@@ -278,8 +314,10 @@ turned out to duplicate concurrent work are cross-referenced there rather than r
 - In-app editable shortcuts: write the extension gsettings schema from the preferences
   window (Shell hot-reloads `Main.wm` bindings on schema changes); today the shortcuts
   dialog only points to GNOME Settings.
-- Accent-color adoption for the Apply button, badge and selected underline via
-  `@accent_bg_color`/`@accent_fg_color` (GNOME 46+); PR #4 covers light/dark only.
+- Accent-color adoption for the Apply button, badge and selected underline. PR #29
+  covers the Apply button and the badge with the St variables `-st-accent-color` and
+  `-st-accent-fg-color` (the GTK names do not exist in the Shell theme). The selected
+  underline still uses a fixed blue.
 - Show which dictionary produced a spelling suggestion (e.g. "per de_DE") in the card
   reason when several dictionaries are enabled.
 - Wavy squiggle underlines (repeating-linear-gradient) instead of a solid bar.
@@ -327,4 +365,108 @@ turned out to duplicate concurrent work are cross-referenced there rather than r
 - `service.py`, `preferences.py` and `extension.js` have no unit tests (they need GI,
   AT-SPI or GNOME Shell); the 10 AT-SPI tests in `tests/test_desktop.py` only run on
   Linux. CI (`.github/workflows/release.yml`) runs only on release tags, so pull requests
-  get no automated checks.
+  get no automated checks. PRs #25 to #27 add mocked service tests to `test_desktop.py`;
+  PR #28 adds a Checks workflow for pull requests. The extension still has only a syntax
+  check; entry 56 describes how to drive it in a headless Shell.
+
+
+## Additional findings (glm-5-4 review)
+
+Unique entries from a fourth review pass. Entries implemented by this pass are listed
+under “In review” above; duplicates of earlier entries are cross-referenced there.
+
+46. **Underlines blink on every caret move and keystroke** — `belleprose/service.py`
+    `event()` calls `reset()` before scheduling the re-check, and `reset()` publishes an
+    empty update whenever something was on screen. Measured in a headless Shell: seven
+    underlines go to zero for 220 ms after each caret move and for 380 ms after each typed
+    pause, so arrowing through a paragraph makes them flicker. Fix: for
+    `text-caret-moved` and `text-selection-changed` on the same node keep `self.edits` and
+    publish again with fresh rectangles only. For `text-changed` use the event's `detail1`
+    (start) and `detail2` (length) to move edits past the change and drop overlaps, as
+    `engine.remaining()` does for Apply (PR #25). Keep the reset for focus and node changes.
+    This is the user-visible half of #3 and #4.
+47. **Spelling ties need word frequencies** — `belleprose/engine.py` `ranked()` (PR #26)
+    orders by swapped letters and removed accents, then edit distance, then the shared
+    start and end, then Hunspell's order. Without frequencies the first suggestion is still
+    wrong for "wich" (winch), "helo" (helot) and "infact" (infarct). Fix: ship a small
+    frequency list and break ties by rank. Decide two things first: the licence (the common
+    lists are CC-BY and the project is Unlicense) and the packaging (`scripts/install`
+    copies only `*.py`, `scripts/uninstall-user` lists modules by name), or keep the list
+    as a compressed constant in a module.
+48. **Only seven dictionaries can be chosen** — `belleprose/config.py` `LANGUAGES` is a
+    fixed table and `Settings.validate()` rejects any other tag, although
+    `enchant.list_languages()` already sees every installed Hunspell dictionary. Fix:
+    validate with a tag pattern, name known tags from a larger table and show the raw tag
+    otherwise, give `missing_dictionary()` a hint only for mapped packages, raise the
+    `lru_cache(maxsize=len(config.LANGUAGES))` in `service.dictionary`, and extend the
+    `Suggests:` line of `data/debian/control.in`.
+49. **Paused and excluded states are invisible** — `service.py` `publish()` sends `paused`
+    and `enabled` in every update and `extension/extension.js` never reads them. After
+    Super+Alt+B nothing on screen says that checking is paused, and an excluded app looks
+    like a supported one. Fix: a panel indicator (`Main.panel.addToStatusArea`) that shows
+    off, paused or excluded, with Resume, "Exclude this app" (#21) and Settings; a
+    quick-settings toggle (`Main.quickSettings`) is the GNOME 43+ companion. Pair with #12.
+50. **Nothing explains why a field is not checked** — `belleprose/access.py` `allowed()`
+    rejects a field for its role, state, process, app exclusion or sensitive label and
+    returns False silently; the service keeps no log. Fix: remember the last reason in the
+    service, show it in a Status group in preferences (service reachable, extension state,
+    last field verdict) and add a `--verbose` switch that logs reasons to the journal and
+    never the text. Related to #40.
+51. **AT-SPI timeouts can stall the service** — `A.set_timeout(650, 1500)` in
+    `service.py` `main()` applies to each of the up to about 24 synchronous calls per
+    publish. An editor that hangs can block the service for tens of seconds, after which
+    the Shell reports "Start the Belleprose service and try again." Fix: a shorter timeout
+    for rectangle queries, a deadline for the whole publish, and a single "The application
+    is busy" notice instead of a stall.
+52. **`/usr/bin/secret-tool` in the Flatpak (unverified)** — `belleprose/keys.py` names the
+    binary by path and `data/ch.lkmc.Belleprose.json` does not assert that the GNOME 50
+    runtime ships it. Fix: add the assertion the manifest already has for enchant, or look
+    the key up through libsecret's introspection, which the runtime does ship.
+53. **Escape is taken from the application** — the `captured-event` handler in
+    `extension/extension.js` stops every Escape while a popup is open, so closing the
+    application's own dialog needs a second press. It is a reasonable choice, but the
+    README does not say so. Document it, or let the key through once the popup has closed.
+54. **Shortcuts work only outside the overview** — `Main.wm.addKeybinding(...,
+    Shell.ActionMode.NORMAL, ...)`; the keys do nothing while the overview or a Shell
+    modal is up. Document it in the shortcuts dialog.
+55. **The extension version never moves** — `extension/metadata.json` keeps
+    `"version": 2` and `scripts/update-version` does not touch it, although GNOME
+    Extensions compares that number. Fix: derive an integer from the release version in
+    `scripts/update-version`.
+56. **Headless GNOME Shell harness for end-to-end tests** — this pass drove the real
+    extension, service and a GTK 4 field in GNOME Shell 50.7 inside a Fedora 44 container.
+    Recipe: `dnf install gnome-shell` plus the usual dependencies; `--tmpfs /run` and
+    `rmdir /run/systemd/seats` so the Shell does not look for logind; start
+    `dbus-daemon --system` anyway (the Shell still opens the system bus); run
+    `gnome-shell --headless --virtual-monitor 1280x800 --no-x11` under `dbus-run-session`
+    with `XDG_RUNTIME_DIR` set to a `0700` directory; hide the overview
+    (`Main.overview.hide()`), which is shown at start; install the extension into
+    `$XDG_DATA_HOME/gnome-shell/extensions/<uuid>` with `glib-compile-schemas --strict` and
+    list it in `enabled-extensions` before the Shell starts. Pitfalls: virtual input
+    devices create no events in that backend, so call the keybinding handlers and emit
+    `clicked` instead; `Shell.Screenshot.screenshot()` writes nothing, so render with
+    `global.stage.paint_to_content()` and `Shell.Screenshot.composite_to_stream()`; type
+    through AT-SPI or a small GTK app, not through the keyboard. A driver extension that
+    owns a D-Bus name and `eval`s submitted code gives full access to `Main`. This would let
+    the Checks workflow (PR #28) gain a nightly end-to-end job.
+57. **Screenshots show the old card** — `docs/review.png` and the picture in the README
+    predate PR #29. Regenerate them on Fedora with GNOME Text Editor after it merges.
+
+### Ideas from this pass (not yet picked)
+
+- Offer "Always ignore “word”?" on the card after the same word was ignored three
+  times in a session (builds on PR #5 and #19).
+- A per-session verdict for each sentence, so an unchanged sentence is not sent to the
+  model again while a long paragraph is edited (`service.py` `ask()`, automatic path).
+- A rewrite style per application: formal in Mail, casual in Messages (`Settings.style`).
+- A small "n fixed this week" counter in the indicator menu of #49, off by default.
+
+### Checked and cleared by this pass (do not report as bugs)
+
+- `St.Label` does not interpret Pango markup in GNOME 50: the card showed "&amp;" and
+  "<b>tags</b>" literally (`clutter_text.get_use_markup()` is False).
+- Password entries and excluded apps are skipped as documented, verified end to end; an
+  app excluded by its AT-SPI application name is ignored too.
+- The D-Bus `Window` and `Action` methods reject any sender but the Shell owner, verified
+  with `gdbus call` from another process.
+- The original suite passes unchanged in a Fedora 44 container: 64 tests, no skips.
