@@ -76,6 +76,17 @@ class ConfigTests(unittest.TestCase):
                         ["application", app, "provider", "custom", "endpoint", prefs.url],
                     )
 
+    def test_stored_key_travels_only_through_standard_input(self):
+        # Command lines are visible to other processes, so the key must never be part of one.
+        prefs = provider("custom", url="https://example.org/chat")
+        with patch("belleprose.keys.subprocess.run") as run:
+            run.return_value.returncode = 0
+            keys.keyring(prefs, "store", "the-api-key")
+        command = run.call_args.args[0]
+        self.assertEqual(command[:3], ["/usr/bin/secret-tool", "store", "--label=Belleprose · custom"])
+        self.assertNotIn("the-api-key", " ".join(command))
+        self.assertEqual(run.call_args.kwargs["input"], "the-api-key")
+
     def test_clearing_an_already_absent_key_succeeds(self):
         prefs = provider("custom", url="https://example.org/chat")
         with patch("belleprose.keys.subprocess.run") as run:
