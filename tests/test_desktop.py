@@ -102,6 +102,22 @@ class DesktopTests(unittest.TestCase):
                 field.snapshot()
             field.count.assert_not_called()
 
+    def test_modern_credential_terms_deny_before_reading(self):
+        for value in ("passkey", "CVV", "CVC", "security code", "verification code", "2FA", "SSN"):
+            field = self.field(attributes={"label": value})
+            field.count = Mock()
+            with self.assertRaises(ValueError, msg=value):
+                field.snapshot()
+            field.count.assert_not_called()
+
+        for name in ("Passkey", "Card security code", "Social security number"):
+            field = self.field()
+            field.node.get_name.return_value = name
+            field.count = Mock()
+            with self.assertRaises(ValueError, msg=name):
+                field.snapshot()
+            field.count.assert_not_called()
+
     def test_shell_owner_is_required(self):
         daemon = Service.__new__(Service)
         daemon.shell = ":1.42"

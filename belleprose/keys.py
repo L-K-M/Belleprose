@@ -15,5 +15,7 @@ def keyring(settings, operation="lookup", value=None):
     except (OSError, subprocess.SubprocessError, UnicodeError):
         raise ValueError("Unlock your login keyring and try again.") from None
     if result.returncode:
+        if operation == "clear" and result.returncode == 1 and not result.stderr.strip():
+            return ""
         raise ValueError("Check the login keyring or enter a new API key.")
     return result.stdout.strip()
