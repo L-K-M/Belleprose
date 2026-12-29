@@ -1,10 +1,28 @@
 <schemalist>
   <schema id="org.gnome.shell.extensions.belleprose" path="/org/gnome/shell/extensions/belleprose/">
-    <key name="belleprose-review" type="as"><default>['&lt;Super&gt;&lt;Alt&gt;p']</default></key>
-    <key name="belleprose-apply" type="as"><default>['&lt;Super&gt;&lt;Alt&gt;Return']</default></key>
-    <key name="belleprose-ignore" type="as"><default>['&lt;Super&gt;&lt;Alt&gt;i']</default></key>
-    <key name="belleprose-check" type="as"><default>['&lt;Super&gt;&lt;Alt&gt;c']</default></key>
-    <key name="belleprose-rewrite" type="as"><default>['&lt;Super&gt;&lt;Alt&gt;r']</default></key>
-    <key name="belleprose-pause" type="as"><default>['&lt;Super&gt;&lt;Alt&gt;b']</default></key>
+    <key name="belleprose-review" type="as">
+      <summary>Review or show next suggestion</summary>
+      <default>['&lt;Super&gt;&lt;Alt&gt;p']</default>
+    </key>
+    <key name="belleprose-apply" type="as">
+      <summary>Apply suggestion</summary>
+      <default>['&lt;Super&gt;&lt;Alt&gt;Return']</default>
+    </key>
+    <key name="belleprose-ignore" type="as">
+      <summary>Ignore suggestion</summary>
+      <default>['&lt;Super&gt;&lt;Alt&gt;i']</default>
+    </key>
+    <key name="belleprose-check" type="as">
+      <summary>Check with the model</summary>
+      <default>['&lt;Super&gt;&lt;Alt&gt;c']</default>
+    </key>
+    <key name="belleprose-rewrite" type="as">
+      <summary>Rewrite with the model</summary>
+      <default>['&lt;Super&gt;&lt;Alt&gt;r']</default>
+    </key>
+    <key name="belleprose-pause" type="as">
+      <summary>Pause or resume checking</summary>
+      <default>['&lt;Super&gt;&lt;Alt&gt;b']</default>
+    </key>
   </schema>
 </schemalist>

@@ -76,6 +76,19 @@ class ConfigTests(unittest.TestCase):
                         ["application", app, "provider", "custom", "endpoint", prefs.url],
                     )
 
+    def test_clearing_an_already_absent_key_succeeds(self):
+        prefs = provider("custom", url="https://example.org/chat")
+        with patch("belleprose.keys.subprocess.run") as run:
+            run.return_value.returncode = 1
+            run.return_value.stdout = ""
+            run.return_value.stderr = ""
+            self.assertEqual(keys.keyring(prefs, "clear"), "")
+            with self.assertRaises(ValueError):
+                keys.keyring(prefs, "lookup")
+            run.return_value.stderr = "The keyring is locked"
+            with self.assertRaises(ValueError):
+                keys.keyring(prefs, "clear")
+
     def test_atomic_roundtrip_and_invalid_config(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(config, "PATH", Path(tmp) / "settings"):
             self.assertEqual(config.load(), Settings())
@@ -180,6 +193,21 @@ class ProviderTests(unittest.TestCase):
                     model.check(s, value)
             self.assertEqual(model.check(s, "Hello", cancelled=lambda: True), [])
             cls.return_value.request.assert_not_called()
+
+    def test_timeout_and_refused_connection_are_told_apart(self):
+        with patch("http.client.HTTPConnection") as cls:
+            connection = cls.return_value
+            settings = provider("llama")
+            catalog = replace(config.Settings(provider="llama", url=config.PROVIDERS["llama"][1]))
+            connection.getresponse.side_effect = TimeoutError("timed out")
+            with self.assertRaisesRegex(ValueError, "did not answer for 25 seconds"):
+                model.check(settings, "I has")
+            with self.assertRaisesRegex(ValueError, "did not answer for 10 seconds"):
+                model.list_models(catalog)
+            connection.getresponse.side_effect = None
+            connection.request.side_effect = ConnectionRefusedError("refused")
+            with self.assertRaisesRegex(ValueError, "Couldn’t reach the provider"):
+                model.check(settings, "I has")
 
     def test_real_http_post_no_redirect(self):
         seen = []
