@@ -295,8 +295,9 @@ class Preferences(Adw.ApplicationWindow):
         GLib.idle_add(self.show_notice, notice)
 
     def show_notice(self, message):
-        # The window may have been closed while the status call ran.
-        if self.get_visible():
+        # The answer can be late: a closed window, a running or finished save (which asks again)
+        # and any other message all take precedence.
+        if message and self.get_visible() and self.job is None and not self.banner.get_revealed():
             self.warn(message)
         return False
 
