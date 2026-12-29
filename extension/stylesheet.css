@@ -2,9 +2,7 @@
    system style, light or dark, and the accent colour. These rules only arrange it. */
 .belleprose-sheet { padding: 12px 14px; spacing: 12px; }
 .belleprose-copy { spacing: 6px; }
-.belleprose-original { opacity: 0.65; }
 .belleprose-proposal { font-weight: bold; font-size: 1.1em; }
-.belleprose-reason { opacity: 0.8; }
 .belleprose-options { spacing: 6px; }
 .belleprose-option, .belleprose-option:hover {
   padding: 5px 9px;
@@ -15,6 +13,7 @@
 .belleprose-option:hover { background-color: rgba(128,128,128,0.2); }
 .belleprose-buttons { spacing: 6px; }
 .belleprose-close { padding: 6px; border-radius: 12px; }
+.belleprose-close StIcon { icon-size: 16px; }
 .belleprose-accept, .belleprose-accept:hover, .belleprose-accept:active {
   background-color: -st-accent-color;
   color: -st-accent-fg-color;

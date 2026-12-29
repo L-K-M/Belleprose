@@ -12,8 +12,10 @@ const BUS = 'ch.lkmc.Belleprose.Service';
 const PATH = '/ch/lkmc/Belleprose';
 const actions = ['review', 'apply', 'ignore', 'check', 'rewrite', 'pause'];
 
-function label(text, style) {
-    const widget = new St.Label({text, style_class: style, x_expand: true});
+function label(text, style, strength = 1) {
+    // The Shell's CSS has no opacity property, so quieter text is set on the actor.
+    const widget = new St.Label({text, style_class: style, x_expand: true,
+        opacity: Math.round(255 * strength)});
     widget.clutter_text.line_wrap = true;
     widget.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
     widget.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
@@ -243,12 +245,14 @@ export default class Belleprose extends Extension {
         const bottom = area.y + area.height - 8 * scale;
         const x = anchor?.x ?? Math.min(frame.x + frame.width, right) - 70 * scale;
         const y = anchor?.y ?? Math.max(frame.y, area.y) + 44 * scale;
+        // As wide as its content, up to 366 px and the work area. "max-width" counts the content
+        // only: the padding and border of .belleprose-sheet take 30 px.
+        const limit = Math.min(336, area.width / scale - 46);
         let card;
         if (this._open) {
             card = this._card(this._noticeOnly ? null : items[this._index],
                 this._noticeOnly ? message : '', items.length);
-            // As wide as its content, up to the usual card width and the work area.
-            card.style = 'max-width: ' + Math.min(366, (area.width - 16 * scale) / scale) + 'px;';
+            card.style = 'max-width: ' + limit + 'px;';
         } else {
             card = new St.Button({label: message ? '!' : String(items.length),
                 style_class: 'belleprose-badge', reactive: true, accessible_name: 'Review suggestions'});
@@ -257,8 +261,8 @@ export default class Belleprose extends Extension {
         this._place(card, 0, 0);
         if (card._options) {
             // The row of further spellings keeps to the card's width; the first ones are the closest.
-            const room = card.width - 32 * scale;
-            while (card._options.get_n_children() > 1 && card._options.get_preferred_width(-1)[1] > room)
+            while (card._options.get_n_children() > 1 &&
+                card._options.get_preferred_width(-1)[1] > limit * scale)
                 card._options.get_last_child().destroy();
         }
         const width = card.get_preferred_width(-1)[1];
@@ -286,9 +290,9 @@ export default class Belleprose extends Extension {
         if (message)
             content.add_child(label(message, 'belleprose-reason'));
         if (item) {
-            content.add_child(label(item.old, 'belleprose-original'));
+            content.add_child(label(item.old, 'belleprose-original', 0.65));
             content.add_child(label(item.new, 'belleprose-proposal'));
-            content.add_child(label(item.reason, 'belleprose-reason'));
+            content.add_child(label(item.reason, 'belleprose-reason', 0.8));
             if (item.options?.length) {
                 // Further spellings from the dictionary; each one applies on click.
                 const options = new St.BoxLayout({style_class: 'belleprose-options'});
