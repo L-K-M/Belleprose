@@ -76,6 +76,19 @@ class ConfigTests(unittest.TestCase):
                         ["application", app, "provider", "custom", "endpoint", prefs.url],
                     )
 
+    def test_clearing_an_already_absent_key_succeeds(self):
+        prefs = provider("custom", url="https://example.org/chat")
+        with patch("belleprose.keys.subprocess.run") as run:
+            run.return_value.returncode = 1
+            run.return_value.stdout = ""
+            run.return_value.stderr = ""
+            self.assertEqual(keys.keyring(prefs, "clear"), "")
+            with self.assertRaises(ValueError):
+                keys.keyring(prefs, "lookup")
+            run.return_value.stderr = "The keyring is locked"
+            with self.assertRaises(ValueError):
+                keys.keyring(prefs, "clear")
+
     def test_atomic_roundtrip_and_invalid_config(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(config, "PATH", Path(tmp) / "settings"):
             self.assertEqual(config.load(), Settings())
