@@ -112,11 +112,13 @@ def plain(word):
 def ranked(word, choices, known, limit=5):
     """Order dictionary suggestions and keep the five worth offering.
 
-    Hunspell's own order is the base. Two kinds of suggestion move to the front: the word with its
-    accents removed and the word with two neighbouring letters swapped. Then the rest by edit
-    distance and by the start and end they share with the word. Hyphenated variants, far-fetched
-    words and split-ups such as "repo r" or "writ en" are dropped. Two words are kept when the first
-    is an everyday word: "in fact", "a lot", "due to".
+    Hunspell's own order is the base. Three kinds of suggestion move to the front: the word in other
+    capitals or with ß for ss ("English", "groß"), the word with its accents removed and the word
+    with two neighbouring letters swapped. Then the rest by edit distance and by the start and end
+    they share with the word. Hyphenated variants, far-fetched words and split-ups such as "repo r"
+    or "writ en" are dropped. Two words are kept when the first is an everyday word: "in fact",
+    "a lot", "due to". If nothing is left, the closest suggestion stays, so that a misspelled word
+    never goes unmarked.
     """
     low = word.casefold()
     seen = set()
@@ -135,7 +137,7 @@ def ranked(word, choices, known, limit=5):
     def key(item):
         index, choice = item
         other = choice.casefold()
-        first = 0 if other == plain(low) or swapped(low, other) else 1
+        first = 0 if other in (low, plain(low)) or swapped(low, other) else 1
         start = 0
         while start < min(len(low), len(other)) and low[start] == other[start]:
             start += 1
@@ -145,16 +147,20 @@ def ranked(word, choices, known, limit=5):
         return (first, distance(low, other), -(start + end), index)
 
     for index, choice in enumerate(choices):
-        other = choice.casefold()
-        if other == low or other in seen or "-" in choice:
-            continue
-        if " " in choice and not split_ok(choice):
+        # "march" and "March" are the same offer, but not when the capital is the whole correction.
+        other = choice if choice.casefold() == low else choice.casefold()
+        if choice == word or other in seen:
             continue
         seen.add(other)
         unique.append((index, choice))
     far = 2 if len(low) <= 6 else 3
     scored = sorted((key(item), item[1]) for item in unique)
-    return [choice for (_, edits, _, _), choice in scored if edits <= far][:limit]
+    close = [
+        choice
+        for (_, edits, _, _), choice in scored
+        if edits <= far and "-" not in choice and (" " not in choice or split_ok(choice))
+    ]
+    return close[:limit] or [choice for _, choice in scored[:1]]
 
 
 def suggestions(word, dictionaries):
