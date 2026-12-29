@@ -127,6 +127,34 @@ class DesktopTests(unittest.TestCase):
         daemon.action.assert_not_called()
         invoke.return_dbus_error.assert_called_once()
 
+    def test_closing_during_a_sample_request_drops_it_and_still_asks(self):
+        from belleprose.preferences import Preferences
+
+        window = Mock()
+        window.busy, window.saving, window.dirty = True, False, True
+        window.job, window.stop = object(), threading.Event()
+        with patch("belleprose.preferences.Adw.AlertDialog") as alert:
+            self.assertTrue(Preferences.close_request(window))
+        # The request is cancelled, the form counts as idle, and unsaved changes get their question.
+        self.assertTrue(window.stop.is_set())
+        self.assertIsNone(window.job)
+        self.assertFalse(window.busy)
+        alert.return_value.present.assert_called_once_with(window)
+        # After Cancel the form is usable again.
+        window.test.set_sensitive.assert_called_once_with(not window.forget.get_active())
+        window.warn.assert_called_once_with("")
+
+    def test_closing_during_a_save_waits_for_its_result(self):
+        from belleprose.preferences import Preferences
+
+        window = Mock()
+        window.busy, window.saving, window.closing, window.leave = True, True, False, False
+        self.assertTrue(Preferences.close_request(window))
+        self.assertTrue(window.leave)
+        self.assertFalse(window.closing)
+        window.busy, window.saving, window.dirty = True, False, False
+        self.assertFalse(Preferences.close_request(window))
+
     def test_stale_result_and_stale_button_cannot_apply(self):
         daemon = Service.__new__(Service)
         daemon.revision = 7
