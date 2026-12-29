@@ -144,6 +144,22 @@ class DesktopTests(unittest.TestCase):
         window.test.set_sensitive.assert_called_once_with(not window.forget.get_active())
         window.warn.assert_called_once_with("")
 
+    def test_late_extension_status_never_replaces_another_message(self):
+        from belleprose.preferences import Preferences
+
+        def shown(message, job=None, revealed=False, visible=True):
+            window = Mock(job=job)
+            window.banner.get_revealed.return_value = revealed
+            window.get_visible.return_value = visible
+            Preferences.show_notice(window, message)
+            return window.warn.called
+
+        self.assertTrue(shown("Enable Belleprose."))
+        self.assertFalse(shown(""))
+        self.assertFalse(shown("Enable Belleprose.", job=object()))
+        self.assertFalse(shown("Enable Belleprose.", revealed=True))
+        self.assertFalse(shown("Enable Belleprose.", visible=False))
+
     def test_closing_during_a_save_waits_for_its_result(self):
         from belleprose.preferences import Preferences
 

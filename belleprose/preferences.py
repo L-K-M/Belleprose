@@ -164,8 +164,12 @@ class Preferences(Adw.ApplicationWindow):
         self.toolbar.add_top_bar(self.banner)
         if importing:
             self.warn(error or "Review your Proofmark settings and click Save to use them in Belleprose.")
-        else:
-            self.warn(error or (extension_status() if prefs.enabled else ""))
+        elif error:
+            self.warn(error)
+        elif prefs.enabled:
+            # extension_status() waits on a synchronous D-Bus call; never block
+            # the GTK main loop with it, not even while opening the window.
+            Thread(target=self.extension_notice, daemon=True).start()
 
         self.enabled = Adw.SwitchRow(
             title="Check as I type",
@@ -285,6 +289,17 @@ class Preferences(Adw.ApplicationWindow):
     def warn(self, message):
         self.banner.set_title(message)
         self.banner.set_revealed(bool(message))
+
+    def extension_notice(self):
+        notice = extension_status()
+        GLib.idle_add(self.show_notice, notice)
+
+    def show_notice(self, message):
+        # The answer can be late: a closed window, a running or finished save (which asks again)
+        # and any other message all take precedence.
+        if message and self.get_visible() and self.job is None and not self.banner.get_revealed():
+            self.warn(message)
+        return False
 
     def close_request(self, *_):
         if self.busy:
