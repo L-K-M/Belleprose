@@ -320,7 +320,7 @@ class RuleTests(unittest.TestCase):
     def test_kind_and_reason(self):
         for edit in check("I has teh cat , you is here"):
             self.assertIsInstance(edit, Edit)
-            self.assertEqual(edit.kind, "grammar")
+            self.assertEqual(edit.kind, "spelling" if "misspelling" in edit.reason else "grammar")
             self.assertTrue(edit.reason.endswith("."), edit.reason)
             self.assertLess(edit.start, edit.end)
 

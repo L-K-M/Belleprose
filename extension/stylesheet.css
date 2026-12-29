@@ -2,7 +2,9 @@
    system style, light or dark, and the accent colour. These rules only arrange it. */
 .belleprose-sheet { padding: 12px 14px; spacing: 12px; }
 .belleprose-copy { spacing: 6px; }
-.belleprose-kind { font-size: 0.85em; font-weight: bold; }
+.belleprose-kind, .belleprose-count { font-size: 0.85em; }
+.belleprose-kind { font-weight: bold; }
+.belleprose-replaced { text-decoration: line-through; }
 .belleprose-proposal { font-weight: bold; font-size: 1.1em; }
 .belleprose-options { spacing: 6px; }
 .belleprose-option, .belleprose-option:hover {

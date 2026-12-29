@@ -262,7 +262,7 @@ export default class Belleprose extends Extension {
                 this._noticeOnly ? message : '', items.length);
             card.style = 'max-width: ' + limit + 'px;';
         } else {
-            const accessibleName = message ? 'Belleprose message' : items.length === 1
+            const accessibleName = message ? 'Show message' : items.length === 1
                 ? 'Review 1 suggestion' : `Review ${items.length} suggestions`;
             card = new St.Button({label: message ? '!' : String(items.length),
                 style_class: 'belleprose-badge', reactive: true, accessible_name: accessibleName});
@@ -300,12 +300,18 @@ export default class Belleprose extends Extension {
         if (message)
             content.add_child(label(message, 'belleprose-reason'));
         if (item) {
-            const about = new St.BoxLayout({style_class: 'belleprose-about'});
+            const about = new St.BoxLayout();
             about.add_child(label(kinds[item.kind] ?? 'Suggestion', 'belleprose-kind', 0.65));
+            if (total > 1)
+                about.add_child(new St.Label({text: `${this._index + 1} of ${total}`,
+                    style_class: 'belleprose-count', opacity: Math.round(255 * 0.65)}));
             content.add_child(about);
-            content.add_child(label(item.old, 'belleprose-original', 0.65));
+            // A struck-through sentence is hard to compare, so a rewrite only dims the original.
+            content.add_child(label(item.old,
+                item.kind === 'rewrite' ? 'belleprose-original' : 'belleprose-original belleprose-replaced', 0.65));
             content.add_child(label(item.new, 'belleprose-proposal'));
-            content.add_child(label(item.reason, 'belleprose-reason', 0.8));
+            if (item.reason)
+                content.add_child(label(item.reason, 'belleprose-reason', 0.8));
             if (item.options?.length) {
                 // Further spellings from the dictionary; each one applies on click.
                 const options = new St.BoxLayout({style_class: 'belleprose-options'});

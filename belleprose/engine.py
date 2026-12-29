@@ -239,7 +239,7 @@ def local(snapshot, settings, dictionaries):
                 continue
             options = suggestions(word, dictionaries)
             if options:
-                edit = Edit(*m.span(), options[0], "Check the spelling.", "spelling", tuple(options[1:]))
+                edit = Edit(*m.span(), options[0], "", "spelling", tuple(options[1:]))
                 spelling.append(edit)
             if len(spelling) == 12:
                 break
