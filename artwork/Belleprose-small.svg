@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>Belleprose small-size quill icon</title>
+  <!-- Flat shapes and generous negative space survive 16–32 px launcher rendering. -->
+  <rect x="16" y="16" width="480" height="480" rx="104" fill="#064b45"/>
+
+  <path fill="#f7edcf" d="M144 352C112 306 136 250 188 214C236 181 260 120 330 92C386 70 438 92 430 142C424 184 382 202 356 236C322 282 280 314 224 340C190 356 164 364 144 352Z"/>
+  <path fill="#064b45" d="M176 302C214 278 244 238 268 190C250 246 224 284 176 302Z"/>
+  <path fill="#064b45" d="M260 202C300 180 332 146 352 112C340 162 308 190 260 202Z"/>
+  <path fill="#064b45" d="M246 322C298 304 338 272 364 230C346 284 302 316 246 322Z"/>
+
+  <path d="M116 444C230 420 350 420 412 356" fill="none" stroke="#e7bd63" stroke-width="12" stroke-linecap="round"/>
+  <path d="M130 388L368 158" fill="none" stroke="#e7bd63" stroke-width="14" stroke-linecap="round"/>
+
+  <g transform="rotate(-28 356 152)">
+    <ellipse cx="356" cy="152" rx="48" ry="35" fill="#e7bd63"/>
+    <ellipse cx="356" cy="152" rx="34" ry="24" fill="#16a89b"/>
+    <ellipse cx="356" cy="152" rx="19" ry="14" fill="#073f78"/>
+  </g>
+
+  <path fill="#e7bd63" d="M136 366L164 372L150 414L104 446L116 400Z"/>
+  <path d="M119 420L141 384" fill="none" stroke="#064b45" stroke-width="6" stroke-linecap="round"/>
+  <circle cx="138" cy="390" r="6" fill="#064b45"/>
+</svg>
