@@ -316,6 +316,31 @@ def _swap(field, snapshot, text, edit):
     return result
 
 
+def _delete(field, snapshot, text, edit):
+    """Delete one verified span and accept only the exact expected result.
+
+    There is no insertion step to prove that the host received a replaceable
+    operation, so this path deletes once and never retries. An ambiguous host
+    response leaves the field for the user to inspect.
+    """
+    a, b = edit.start, edit.end
+    start, end = a - snapshot.offset, b - snapshot.offset
+    if not (0 <= start < end <= len(text)):
+        raise ValueError(STALE)
+    if not _holds(field, snapshot, text):
+        raise ValueError(STALE)
+    expected = text[:start] + text[end:]
+    field.delete(a, b)
+    for delay in (0, 0.006, 0.015, 0.035, 0.075, 0.12):
+        if delay:
+            time.sleep(delay)
+        if _holds(field, snapshot, expected):
+            return expected
+        if not _holds(field, snapshot, text):
+            break
+    raise ValueError(PARTIAL)
+
+
 def apply(field, snapshot, edit):
     """Apply one edit to the field the snapshot was taken from."""
     apply_all(field, snapshot, [edit])
@@ -334,7 +359,10 @@ def apply_all(field, snapshot, edits):
     if any(later.start < earlier.end for earlier, later in zip(ordered, ordered[1:])):
         raise ValueError("The suggestions overlap. Apply them one by one.")
     limit = snapshot.offset + len(snapshot.text)
-    if any(not snapshot.offset <= e.start < e.end <= limit or not e.replacement for e in ordered):
+    if any(
+        not snapshot.offset <= e.start < e.end <= limit or not isinstance(e.replacement, str)
+        for e in ordered
+    ):
         raise ValueError(STALE)
     if not ordered:
         return
@@ -343,7 +371,9 @@ def apply_all(field, snapshot, edits):
         try:
             if done and not _holds(field, snapshot, text):
                 raise ValueError(STALE)
-            text = _swap(field, snapshot, text, edit)
+            text = _swap(field, snapshot, text, edit) if edit.replacement else _delete(
+                field, snapshot, text, edit
+            )
         except ValueError as exc:
             if not done:
                 raise

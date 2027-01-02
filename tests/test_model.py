@@ -169,6 +169,22 @@ class ProviderTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             model.parse("A", '{"rewrite":""}', True)
 
+    def test_model_can_remove_a_verified_unique_span(self):
+        text = "This is very good."
+        raw = json.dumps(
+            {"corrections": [{"original": " very", "replacement": "", "explanation": ""}]}
+        )
+        self.assertEqual(
+            model.parse(text, raw, False),
+            [Edit(7, 12, "", "Remove this text.", "model")],
+        )
+        for replacement in (" ", "\n", "\t"):
+            bad = json.dumps(
+                {"corrections": [{"original": " very", "replacement": replacement}]}
+            )
+            with self.assertRaisesRegex(ValueError, "unreadable"):
+                model.parse(text, bad, False)
+
     def test_protocols_and_keys(self):
         for name in config.PROVIDERS:
             if name == "off":
