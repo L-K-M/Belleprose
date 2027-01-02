@@ -6,6 +6,7 @@ from concurrent.futures import Future
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from belleprose import config
 from belleprose.config import Settings
 from belleprose.engine import Snapshot
 from belleprose.types import Edit
@@ -215,6 +216,39 @@ class DesktopTests(unittest.TestCase):
         ):
             self.assertEqual(job(), [])
             connection.return_value.request.assert_not_called()
+
+    def test_model_edits_inside_always_ignored_words_are_dropped(self):
+        daemon = self.session("Teh and I has.")
+        daemon.settings = Settings(
+            enabled=True,
+            custom_words=("teh",),
+            provider="ollama",
+            url=config.PROVIDERS["ollama"][1],
+            model="test",
+        )
+        daemon.ask("check")
+        job = daemon.submit.call_args.args[1]
+        edits = [
+            Edit(0, 3, "The", "Spelling.", "model"),
+            Edit(8, 13, "I have", "Agreement.", "model"),
+        ]
+        with patch("belleprose.service.model.check", return_value=edits):
+            self.assertEqual(job(), [Edit(8, 13, "I have", "Agreement.", "model")])
+
+    def test_model_edit_that_also_fixes_other_text_is_kept(self):
+        daemon = self.session("Teh and I has.")
+        daemon.settings = Settings(
+            enabled=True,
+            custom_words=("Teh",),
+            provider="ollama",
+            url=config.PROVIDERS["ollama"][1],
+            model="test",
+        )
+        daemon.ask("check")
+        job = daemon.submit.call_args.args[1]
+        edit = Edit(0, 14, "Teh and I have", "Agreement.", "model")
+        with patch("belleprose.service.model.check", return_value=[edit]):
+            self.assertEqual(job(), [edit])
 
     def session(self, text="I has teh pen."):
         """A daemon with one checked snapshot and no shell, so publish() only records its message."""

@@ -278,6 +278,11 @@ class Service:
                 return stop.is_set() or settings != current_settings()
 
             edits = model.check(settings, text, action == "rewrite", key, cancelled)
+            ignored = engine.ignored_spans(text, settings.custom_words)
+            edits = [
+                edit for edit in edits
+                if not any(start <= edit.start and edit.end <= end for start, end in ignored)
+            ]
             return [engine.shift(e, offset) for e in edits]
 
         if manual:
