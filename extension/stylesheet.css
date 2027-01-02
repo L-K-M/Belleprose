@@ -31,7 +31,7 @@
   font-weight: bold;
 }
 .belleprose-badge:hover { background-color: st-lighten(-st-accent-color, 8%); }
-.belleprose-line { border-radius: 1px; background-color: #007a70; }
-.belleprose-spell { background-color: #d33743; }
+.belleprose-line { border-radius: 1px; background-color: #1a9c90; }
+.belleprose-spell { background-color: #e5484d; }
 .belleprose-hit:hover .belleprose-line,
 .belleprose-hit-selected .belleprose-line { background-color: #227de0; }
