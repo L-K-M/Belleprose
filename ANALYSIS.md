@@ -26,6 +26,14 @@ do not propose them again without a new reason:
 - #38 — remove a whole accidental run of repeated words in one correction (new entry 65).
 - #39 — synchronise the Shell extension's integer version during release bumps (entry 55).
 - #40 — manual checks run locally when the model provider is Off (entry 10).
+- #50 — agreement rules leave questions, objects and compound subjects alone (entry 59).
+- #51 — letter names such as "Plan A" (entry 60), smileys, shortcodes, "must of course" and French
+  spacing before ! ? ; : survive the offline rules.
+- #53 — a lone "i", "its a" for "it's a", and the apostrophe style of the text in corrections.
+- #57 — "Always ignore" on spelling cards (entry 19), also for model suggestions (entry 61).
+- #58 — an icon in the top bar while checking is paused (entry 12, part of entry 49).
+- #59 — underlines stay during caret moves, typing and Apply (entry 46); reading order (entry 6).
+- #60 — the card fades and grows in from its word.
 
 ## Performance
 
@@ -56,12 +64,6 @@ do not propose them again without a new reason:
 5. **Undo after Apply** — the card closes after a change is applied. Keep the last applied
    edit in the service and offer an "Undo" action that runs the reverse edit through the
    same verified insert/delete path (`engine.apply()`).
-6. **Reading-order cycling** — `Service.complete()` sorts edits by caret distance, so
-   Super+Alt+P jumps around the text. Suggested fix: send items in reading order (by
-   `start`) plus a `focus` index of the edit nearest the caret; the extension uses it as
-   the initial `_index` on revision change. Keeps "closest first" while cycling in reading
-   order. Update the README shortcut description accordingly. The update payload already
-   has an `index` field (the position after Ignore); build on that.
 7. **Ignore all in this field** — "Ignore" lasts only until focus changes and covers one
    position. Add an "ignore all occurrences in this field" action. Permanent words belong in
    **Always ignored words** in the settings; see also #19.
@@ -73,8 +75,6 @@ do not propose them again without a new reason:
 
 ## Visual and delight
 
-12. **Pause indicator** — while checking is paused (Super+Alt+B) only a transient message
-    appears. Consider a small persistent "paused" badge.
 13. **Shortcut hints in the card** — small kbd hints near Apply/Ignore/Next.
 
 ## Additional findings (mistral-5-flash review)
@@ -96,10 +96,6 @@ numbers above are cross-referenced rather than repeated; nothing above was remov
 18. **Model picker ignores text scaling (minor)** — `belleprose/model_picker.py` uses
     fixed pixel sizes (260 px wide popover, 230 px max list height) that do not follow
     the GTK text-scaling factor.
-19. **"Never" button on the suggestion card** — add the displayed
-    word to the always-ignored list without opening settings. Needs a service action
-    that writes `settings.json` (a new write path; an open preferences window could
-    clobber the change on its next Save) plus an extension button.
 20. **"Check whole field" action** — model checks are limited to the selection or the
     sentence at the caret (≤ 1,200 characters); a deliberate, chunked whole-field check
     would help long documents.
@@ -269,22 +265,11 @@ turned out to duplicate concurrent work are cross-referenced there rather than r
   a headless GNOME Shell 50, and the settings window under Xvfb. Shell 49 and 51, a real
   keyring and a real model provider were not part of that.
 
-
 ## Additional findings (glm-5-4 review)
 
 Unique entries from a fourth review pass. Entries implemented by this pass are listed
 under “In review” above; duplicates of earlier entries are cross-referenced there.
 
-46. **Underlines blink on every caret move and keystroke** — `belleprose/service.py`
-    `event()` calls `reset()` before scheduling the re-check, and `reset()` publishes an
-    empty update whenever something was on screen. Measured in a headless Shell: seven
-    underlines go to zero for 220 ms after each caret move and for 380 ms after each typed
-    pause, so arrowing through a paragraph makes them flicker. Fix: for
-    `text-caret-moved` and `text-selection-changed` on the same node keep `self.edits` and
-    publish again with fresh rectangles only. For `text-changed` use the event's `detail1`
-    (start) and `detail2` (length) to move edits past the change and drop overlaps, as
-    `engine.remaining()` does for Apply. Keep the reset for focus and node changes.
-    This is the user-visible half of #3 and #4.
 47. **Spelling ties need word frequencies** — `belleprose/engine.py` `ranked()`
     orders by swapped letters and removed accents, then edit distance, then the shared
     start and end, then Hunspell's order. Without frequencies the first suggestion is still
@@ -300,12 +285,10 @@ under “In review” above; duplicates of earlier entries are cross-referenced 
     otherwise, give `missing_dictionary()` a hint only for mapped packages, raise the
     `lru_cache(maxsize=len(config.LANGUAGES))` in `service.dictionary`, and extend the
     `Suggests:` line of `data/debian/control.in`.
-49. **Paused and excluded states are invisible** — `service.py` `publish()` sends `paused`
-    and `enabled` in every update and `extension/extension.js` never reads them. After
-    Super+Alt+B nothing on screen says that checking is paused, and an excluded app looks
-    like a supported one. Fix: a panel indicator (`Main.panel.addToStatusArea`) that shows
-    off, paused or excluded, with Resume, "Exclude this app" (#21) and Settings; a
-    quick-settings toggle (`Main.quickSettings`) is the GNOME 43+ companion. Pair with #12.
+49. **An excluded app looks like a supported one** — PR #58 shows an icon in the top bar while
+    checking is paused, and nothing otherwise. Still open: say that the current app is excluded,
+    offer "Exclude this app" (#21), and a quick-settings toggle (`Main.quickSettings`) as the
+    GNOME 43+ companion. Keep the top bar empty while everything works.
 50. **Nothing explains why a field is not checked** — `belleprose/access.py` `allowed()`
     rejects a field for its role, state, process, app exclusion or sensitive label and
     returns False silently; the service keeps no log. Fix: remember the last reason in the
@@ -371,12 +354,6 @@ under “In review” above; duplicates of earlier entries are cross-referenced 
 58. **Reset the settings** — a "Reset to defaults" entry in the main menu (from PR #13) would
     help after experiments. It has to ask first and say that excluded apps and ignored words
     are kept or lost; the version in that PR cleared the excluded apps without a word.
-60. **A letter used as a name counts as an article** — "Plan A is good" and "Vitamin A is
-    important" become "An is". Skip a capital A that does not start a sentence, or one that a
-    verb follows.
-61. **Always-ignored words do not reach model suggestions** — `engine.local()` filters them, but
-    `Service.complete()` shows model edits that change nothing else. Drop a model edit that lies
-    within `engine.ignored_spans()`.
 
 ## Suggestion card follow-up (2027-01-02)
 
@@ -416,3 +393,31 @@ under “In review” above; duplicates of earlier entries are cross-referenced 
     contrast; prefer semantic St colours where supported. Keep a non-colour distinction
     between spelling and grammar (for example dashed versus solid) so the cue does not
     depend on red versus green alone.
+
+## Additional findings (opus-5-6 review, 2027-01-02)
+
+67. **Misspellings in hyphenated compounds are never marked** — `engine.WORD` skips every part of
+    "well-knwon". Checking the parts needs care, because "co" or "anti" alone may be unknown. Fix:
+    match `part(-part)+`, accept it if the dictionary knows the whole word, and otherwise mark only
+    parts of four or more letters, with `sure=False`.
+68. **Capitalised words with an apostrophe are skipped** — `local()` requires `islower()` or
+    `istitle()`, and `"Wuoldn't".istitle()` is False in Python. Fix: test the first letter and
+    `word[1:].islower()` instead. Keep skipping "McDonald" and "O'Brien".
+69. **A word is marked while it is still being typed** — after a pause within a word, "definit" gets an
+    underline. Fix: in `Service.complete()`, hold back a spelling edit that ends at the caret when the
+    last event was typing, and show it once the caret leaves the word or after about 1.5 s.
+70. **Ignored positions do not follow typing** — `Service.ignored` holds absolute offsets. Typing
+    before an ignored word brings its underline back. `Service.settle()` (#59) already knows start and
+    length of each change and can shift the list there. Apply shifts it itself through
+    `engine.shifted()` and then receives its own text events, so do it in only one of the two places.
+71. **The remaining agreement errors after nouns** — since #50, "you" and "it" count only where a clause
+    clearly opens, so "the dog said it have" is found but "in the evening it have" is not. More openers
+    can go into `_OPENERS` or `_REPORTS`, each with a counter-example in the tests.
+72. **`docs/review.png` shows the old card** — take it again in GNOME Text Editor once #57 is merged.
+
+### Method notes from this pass
+
+- Virtual key presses do not reach the GTK test app in the headless Shell. Send caret moves and text
+  through the app itself, and sample the number of underline actors every 8 ms to measure flicker.
+- Good probes for the offline rules are short correct sentences, run through `rules.check()`: every
+  edit is a bug, and **Apply all** would write it into the text.
