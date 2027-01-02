@@ -59,6 +59,39 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(corrected("youre welcome"), "you're welcome")
         self.assertEqual(corrected("thats fine"), "that's fine")
 
+    def test_lone_i(self):
+        self.assertEqual(corrected("i think i will go"), "I think I will go")
+        self.assertEqual(corrected("Today i'm late and i’ve eaten"), "Today I'm late and I’ve eaten")
+        self.assertEqual(corrected("i has a pen"), "I have a pen")
+        for text in (
+            "for i in range(3)",
+            "i = 0",
+            "i, ii and iii",
+            "i.e. this one",
+            "Section i can wait.",
+            "the index i will grow",
+            "wi-fi i/o",
+        ):
+            self.assertEqual(check(text), [], text)
+
+    def test_lone_i_in_another_language(self):
+        def italian(words):
+            return all(word in {"i", "can", "cani"} for word in words)
+
+        self.assertEqual(check("i can", italian), [])
+        self.assertEqual([e.replacement for e in check("i think", italian)], ["I"])
+
+    def test_its_before_an_article(self):
+        self.assertEqual(corrected("its a dog"), "it's a dog")
+        self.assertEqual(corrected("Its been years"), "It's been years")
+        self.assertEqual(corrected("its going to rain"), "it's going to rain")
+        for text in ("its own colour", "Its A-level results", "its a-side", "It's a dog"):
+            self.assertEqual(check(text), [], text)
+
+    def test_corrections_use_the_apostrophe_of_the_text(self):
+        self.assertEqual(corrected("It’s fine, dont go"), "It’s fine, don’t go")
+        self.assertEqual(corrected("It's fine, dont go"), "It's fine, don't go")
+
     def test_ambiguous_homographs_untouched(self):
         for text in ("the id is set", "she is ill", "he lets it go", "its color"):
             self.assertEqual(check(text), [], text)

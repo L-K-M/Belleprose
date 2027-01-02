@@ -251,6 +251,8 @@ def local(snapshot, settings, dictionaries):
             if any(a < m.end() and m.start() < b for a, b in protected):
                 continue
             options, close = suggestions(word, dictionaries)
+            if "’" in text and "'" not in text:
+                options = [option.replace("'", "’") for option in options]
             if options:
                 reason = "" if close else "The dictionary has no close match."
                 edit = Edit(*m.span(), options[0], reason, "spelling", tuple(options[1:]), close)

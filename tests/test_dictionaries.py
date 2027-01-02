@@ -65,6 +65,12 @@ class LanguagesConfigTests(unittest.TestCase):
 
 
 class DictionaryEngineTests(unittest.TestCase):
+    def test_corrections_use_the_apostrophe_of_the_text(self):
+        dictionary = FakeDictionary({"We", "see"}, {"wuoldn’t": ["wouldn't"], "wuoldn't": ["wouldn't"]})
+        for text, expected in (("We wuoldn’t see", "wouldn’t"), ("We wuoldn't see", "wouldn't")):
+            edits = spelling(text, Settings(grammar=False), (dictionary,))
+            self.assertEqual([e.replacement for e in edits], [expected])
+
     def test_any_dictionary_acceptance_suppresses_spelling(self):
         english = FakeDictionary({"the", "running", "blorp"}, {"Haus": ["Haas"], "das": ["days"]})
         german = FakeDictionary({"das", "Haus"}, {"the": ["Tee"]}, "de_DE")
