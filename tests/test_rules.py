@@ -338,8 +338,12 @@ class RuleTests(unittest.TestCase):
             "the file main.teh changed",
             "use os.path here",
             "check the snake_case_name",
+            "use #teh in the post",
+            "abc#teh is one token",
+            "send it to @dont",
         ):
             self.assertEqual(check(text), [], text)
+        self.assertEqual(corrected("# teh is still prose"), "# the is still prose")
 
     def test_markdown_fenced_code_untouched(self):
         for text in (
