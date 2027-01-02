@@ -220,6 +220,36 @@ class ProviderTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Couldn’t reach the provider"):
                 model.check(settings, "I has")
 
+    def test_http_errors_suggest_recovery(self):
+        with patch("http.client.HTTPConnection") as cls:
+            response = cls.return_value.getresponse.return_value
+            settings = provider("llama")
+            for status, expected in (
+                (401, "rejected the API key"),
+                (403, "refused access"),
+                (402, "billing or quota"),
+                (404, "no model at this address"),
+                (429, "rate-limiting"),
+                (503, "server error"),
+                (307, "refused the request"),
+            ):
+                response.status = status
+                with self.subTest(status=status), self.assertRaisesRegex(ValueError, expected):
+                    model.check(settings, "I has")
+
+            catalog = replace(config.Settings(provider="llama", url=config.PROVIDERS["llama"][1]))
+            for status, expected in (
+                (401, "API key"),
+                (404, "API address"),
+                (429, "rate-limiting"),
+                (503, "Try again shortly"),
+            ):
+                response.status = status
+                with self.subTest(status=status, catalog=True), self.assertRaisesRegex(
+                    ValueError, expected
+                ):
+                    model.list_models(catalog)
+
     def test_real_http_post_no_redirect(self):
         seen = []
 
