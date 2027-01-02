@@ -30,6 +30,35 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(corrected("You Is right"), "You Are right")
         self.assertEqual(corrected("She Have a car"), "She Has a car")
 
+    def test_third_person_after_helpers_uses_the_base_verb(self):
+        for text in (
+            "Did he have it?",
+            "Does she have a car?",
+            "Can it have another try?",
+            "Let him have his turn.",
+            "Make her have a look.",
+            "They said he might have a point.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(check(text), [])
+        for text in ("Did he has it?", "Does she are ready?"):
+            self.assertEqual(check(text), [])
+
+    def test_third_person_compound_subject_is_left_alone(self):
+        for text in (
+            "You and he are friends.",
+            "Tom or she is ready.",
+            "Neither he nor she are here.",
+            "You and he are ready.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(check(text), [])
+
+    def test_third_person_without_a_helper_or_compound_is_corrected(self):
+        self.assertEqual(corrected("He have a car."), "He has a car.")
+        self.assertEqual(corrected("She are ready."), "She is ready.")
+        self.assertEqual(corrected("I know she have a car."), "I know she has a car.")
+
     def test_repeated_words(self):
         self.assertEqual(corrected("the the cat"), "the cat")
         self.assertEqual(corrected("We we went home"), "We went home")
@@ -99,6 +128,10 @@ class RuleTests(unittest.TestCase):
             "an MBA student",
             "an E type",
         ):
+            self.assertEqual(check(text), [], text)
+
+    def test_letter_labels_are_not_articles(self):
+        for text in ("Plan A is good", "Vitamin A is important", "Choose an A."):
             self.assertEqual(check(text), [], text)
 
     def test_labels_named_i_are_untouched(self):
