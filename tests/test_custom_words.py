@@ -83,6 +83,13 @@ class CustomWordsEngineTests(unittest.TestCase):
         other = replace(Settings(), custom_words=("cat",))
         self.assertEqual([e.replacement for e in local_edits("teh cat", other)], ["the"])
 
+    def test_overlapping_phrases_protect_both_tails(self):
+        settings = replace(Settings(), custom_words=("New York", "York teh blorp"))
+        dictionary = FakeDictionary(suggestions={"blorp": ["blurb"]})
+        text = "New YORK teh blorp and teh"
+        edits = local_edits(text, settings, (dictionary,))
+        self.assertEqual([(e.start, e.replacement) for e in edits], [(text.rindex("teh"), "the")])
+
     def test_ignored_phrase_suppresses_multiword_edit(self):
         self.assertEqual(
             [e.replacement for e in local_edits("I has finished", Settings())], ["I have"]

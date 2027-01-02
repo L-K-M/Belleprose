@@ -210,7 +210,9 @@ def ignored_spans(text, words):
     if not words:
         return []
     longest_first = "|".join(re.escape(word) for word in sorted(words, key=len, reverse=True))
-    return [m.span() for m in re.finditer(rf"(?<!\w)(?:{longest_first})(?!\w)", text, re.I)]
+    # A second phrase may begin inside the first. Capture without consuming it.
+    pattern = rf"(?<!\w)(?=({longest_first})(?!\w))"
+    return [m.span(1) for m in re.finditer(pattern, text, re.I)]
 
 
 def local(snapshot, settings, dictionaries):
