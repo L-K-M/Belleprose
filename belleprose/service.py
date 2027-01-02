@@ -255,10 +255,16 @@ class Service:
         manual = action != "automatic"
         try:
             settings = self.settings
-            if settings.provider == "off":
-                raise ValueError("Choose a language model in Belleprose settings.")
             if self.field().snapshot() != self.snapshot:
                 raise ValueError(engine.STALE)
+            if settings.provider == "off":
+                self.publish("Checking…", True)
+                self.submit(
+                    "local",
+                    lambda: engine.local(self.snapshot, settings, dictionaries(settings.languages)),
+                    True,
+                )
+                return
             offset, text = self.snapshot.scope()
             if not manual and len(text) < 8:
                 return
@@ -324,7 +330,7 @@ class Service:
             self.edits = sorted(self.edits, key=lambda e: abs(e.end - self.snapshot.caret))[:8]
         self.edits = self.edits[:8]
         self.remember()
-        if name == "local":
+        if name == "local" and not manual:
             self.publish(self.message, self.opened)  # a model check may still show its progress
         else:
             self.publish("No changes suggested." if manual and not edits else "", manual)
