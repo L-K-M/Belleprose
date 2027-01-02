@@ -197,7 +197,7 @@ export default class Belleprose extends Extension {
     _clear() {
         this._removeActors();
         this._state = null;
-        this._open = false;
+        this._open = this._shown = false;
         this._noticeOnly = false;
         this._index = 0;
     }
@@ -209,6 +209,9 @@ export default class Belleprose extends Extension {
     }
 
     _draw() {
+        // Only a card that opens moves. Next, a new position or a fresh result replace it in place.
+        const opening = this._open && !this._shown;
+        this._shown = this._open;
         this._removeActors();
         if (!this._state || !this._window || this._window !== global.display.focus_window ||
             Main.overview.visible || Main.sessionMode.isLocked)
@@ -286,6 +289,13 @@ export default class Belleprose extends Extension {
             ? y - (anchor?.height ?? 0) - height - 6 * scale : y + 7 * scale;
         card.set_position(Math.round(Math.max(area.x + 8, Math.min(x, right - width))),
             Math.round(Math.max(area.y + 8, Math.min(top, bottom - height))));
+        if (opening) {
+            // It grows from the word it belongs to. ease() ends at once when animations are off.
+            card.set_pivot_point(0, top < y ? 1 : 0);
+            card.set({opacity: 0, scale_x: 0.96, scale_y: 0.96});
+            card.ease({opacity: 255, scale_x: 1, scale_y: 1, duration: 130,
+                mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+        }
         if (message && !message.endsWith('…') && this._open && this._noticeOnly) {
             this._timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 5500, () => {
                 this._timer = 0;
