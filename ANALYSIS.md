@@ -19,6 +19,14 @@ do not propose them again without a new reason:
 - #19 (capitals in spelling suggestions) — Hunspell already returns "Receive" for "Recieve",
   and #26 ranks suggestions that differ only in capitals first.
 
+## In review (2027-01-02)
+
+- #35 — sentence boundaries across common abbreviations and closing quotes (new entry 64).
+- #36 — helper verbs and compound subjects no longer cause false agreement edits (entry 59).
+- #38 — remove a whole accidental run of repeated words in one correction (new entry 65).
+- #39 — synchronise the Shell extension's integer version during release bumps (entry 55).
+- #40 — manual checks run locally when the model provider is Off (entry 10).
+
 ## Performance
 
 2. **`engine.apply()` blocks the service main loop** — `belleprose/engine.py` `apply()`
@@ -60,9 +68,6 @@ do not propose them again without a new reason:
 9. **i18n** — no gettext anywhere; all UI strings are English-only despite dictionary
    support for de/fr/es/it. Add a gettext domain and mark strings in `preferences.py`,
    `service.py` messages and `extension.js`.
-10. **Manual check with provider "off"** — Super+Alt+C reports "Choose a language model in
-    Belleprose settings." even though local suggestions exist. Consider falling back to a
-    local check or clearer copy.
 11. **Card button focus** — card buttons are `can_focus: false`; keyboard users rely on
     global shortcuts. Consider focusable buttons for accessibility.
 
@@ -324,10 +329,6 @@ under “In review” above; duplicates of earlier entries are cross-referenced 
 54. **Shortcuts work only outside the overview** — `Main.wm.addKeybinding(...,
     Shell.ActionMode.NORMAL, ...)`; the keys do nothing while the overview or a Shell
     modal is up. Document it in the shortcuts dialog.
-55. **The extension version never moves** — `extension/metadata.json` keeps
-    `"version": 2` and `scripts/update-version` does not touch it, although GNOME
-    Extensions compares that number. Fix: derive an integer from the release version in
-    `scripts/update-version`.
 56. **Headless GNOME Shell harness for end-to-end tests** — this pass drove the real
     extension, service and a GTK 4 field in GNOME Shell 50.7 inside a Fedora 44 container.
     Recipe: `dnf install gnome-shell` plus the usual dependencies; `--tmpfs /run` and
@@ -370,10 +371,6 @@ under “In review” above; duplicates of earlier entries are cross-referenced 
 58. **Reset the settings** — a "Reset to defaults" entry in the main menu (from PR #13) would
     help after experiments. It has to ask first and say that excluded apps and ignored words
     are kept or lost; the version in that PR cleared the excluded apps without a word.
-59. **Verb rules ignore helper verbs and compound subjects** — `belleprose/rules.py` changes
-    "Did he have it?" to "he has", "Does she have a car?" to "she has" and "You and he are
-    friends" to "he is". Skip the he/she/it rules after do, does, did, let, make, can, will and
-    similar words, and after "and", "or" and "nor", as `_pronoun_i()` does for I.
 60. **A letter used as a name counts as an article** — "Plan A is good" and "Vitamin A is
     important" become "An is". Skip a capital A that does not start a sentence, or one that a
     verb follows.
@@ -393,3 +390,29 @@ under “In review” above; duplicates of earlier entries are cross-referenced 
     Try “Apply 2 of 3” for mixed lists and explain on the uncertain item that it
     needs individual approval. Check the five-button row at enlarged text sizes and
     verify that the uncertain word stays underlined after the other two are applied.
+
+## Step 5.1 findings (2027-01-02)
+
+64. **Sentence scope breaks on common abbreviations and closing quotes** —
+    `belleprose/engine.py` `Snapshot.scope()` treats every period followed by whitespace as
+    a sentence end. A check in “Smith” in `Dr. Smith has finished the report.` sends only
+    `Smith has finished the report.`, losing the subject and context. Conversely, a period
+    before a closing quote/bracket is not recognised, so `He said "Stop." Then left.` remains
+    one sentence and can exceed the 1,200-character limit. **In review:** #35 recognises a
+    conservative abbreviation set (`Mr.`, `Mrs.`, `Ms.`, `Dr.`, `Prof.`, `Sr.`, `Jr.`, `St.`,
+    `e.g.`, `i.e.`) and includes closing punctuation in the preceding sentence. Regression
+    tests cover caret positions, real sentence ends after abbreviations and quotes/brackets.
+65. **Runs of three or more repeated words are only partly repaired** —
+    `belleprose/rules.py` matched only one adjacent pair: `the the the` offered `the the ->
+    the`, requiring another check to remove the remaining duplicate. **In review:** #38
+    consumes the whole accidental run while preserving intentional repeats, names, echo
+    words and the gap with the most line breaks. Its whitespace trimming removes only
+    unchanged trailing whitespace, never matching letters; two-word and ignored-word
+    regressions remain covered.
+66. **Underline colours ignore the Shell appearance** — `extension/stylesheet.css` fixes
+    normal underlines at `#007a70`/`#d33743` and selection at `#227de0`, unlike the card's
+    Shell theme variables. They do not follow light/dark, high contrast or the user's
+    accent. Before changing them, render light, dark and high-contrast themes and measure
+    contrast; prefer semantic St colours where supported. Keep a non-colour distinction
+    between spelling and grammar (for example dashed versus solid) so the cue does not
+    depend on red versus green alone.
