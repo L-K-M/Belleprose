@@ -64,6 +64,7 @@ def request(settings, text, rewrite, key):
             'Correct only definite spelling and grammar errors. Return {"corrections":'
             '[{"original":"exact unique substring","replacement":"corrected substring",'
             '"explanation":"brief reason"}]}. Use the shortest unique spans. '
+            "Use an empty replacement only to delete an erroneous substring. "
             "Return an empty list if correct."
         )
     user = {"role": "user", "content": json.dumps({"text": text}, ensure_ascii=False)}
@@ -106,7 +107,7 @@ def parse(text, content, rewrite):
             start = text.find(old)
             if (
                 not old.strip()
-                or not new.strip()
+                or (bool(new) and not new.strip())
                 or start < 0
                 or text.find(old, start + 1) >= 0
                 or old == new

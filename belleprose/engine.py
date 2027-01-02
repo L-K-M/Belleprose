@@ -275,42 +275,64 @@ def _holds(field, snapshot, text):
     )
 
 
-def _swap(field, snapshot, text, edit):
-    """Replace one span and return the new text of the window. The caller has checked ``text``.
+def _wait_for(matches, expected, previous):
+    # Firefox returns from EditableText before its AT-SPI text cache catches up.
+    # Only wait while we still see the previous contents. A timeout or unexpected
+    # value must never trigger a speculative second edit.
+    for delay in (0, 0.006, 0.015, 0.035, 0.075, 0.12):
+        if delay:
+            time.sleep(delay)
+        if matches(expected):
+            return
+        if not matches(previous) and not matches(expected):
+            break
+    raise ValueError(PARTIAL)
 
-    Insert first. Never delete the original after a rejected or truncated insertion.
+
+def _delete(field, snapshot, text, edit):
+    """Delete one exact span once, then verify it; never retry a destructive edit."""
+    a, b = edit.start, edit.end
+    start, end = a - snapshot.offset, b - snapshot.offset
+    if not (0 <= start < end <= len(text)) or edit.replacement:
+        raise ValueError(STALE)
+    result = text[:start] + text[end:]
+
+    def matches(expected):
+        return _holds(field, snapshot, expected)
+
+    field.delete(a, b)
+    if not matches(result):
+        _wait_for(matches, result, text)
+    if not matches(result):
+        raise ValueError(PARTIAL)
+    return result
+
+
+def _swap(field, snapshot, text, edit):
+    """Replace or delete one span and return the new text of the window.
+
+    Replacements insert first. Never delete the original after a rejected or truncated insertion.
     """
     a, b = edit.start, edit.end
     start, end = a - snapshot.offset, b - snapshot.offset
-    if not (0 <= start < end <= len(text)) or not edit.replacement:
+    if not (0 <= start < end <= len(text)):
         raise ValueError(STALE)
+    if not edit.replacement:
+        return _delete(field, snapshot, text, edit)
     before, after = text[:start], text[end:]
     inserted = text[:end] + edit.replacement + after
 
     def matches(expected):
         return _holds(field, snapshot, expected)
 
-    def wait_for(expected, previous):
-        # Firefox returns from EditableText before its AT-SPI text cache catches
-        # up. Only wait while we still see the previous contents. A timeout or
-        # unexpected value must never trigger a speculative second deletion.
-        for delay in (0, 0.006, 0.015, 0.035, 0.075, 0.12):
-            if delay:
-                time.sleep(delay)
-            if matches(expected):
-                return
-            if not matches(previous) and not matches(expected):
-                break
-        raise ValueError(PARTIAL)
-
     field.insert(b, edit.replacement)
     result = before + edit.replacement + after
     if not matches(result):
-        wait_for(inserted, text)
+        _wait_for(matches, inserted, text)
         if not matches(inserted):
             raise ValueError(PARTIAL)
         field.delete(a, b)
-        wait_for(result, inserted)
+        _wait_for(matches, result, inserted)
     if not matches(result):
         raise ValueError(PARTIAL)
     return result
@@ -334,7 +356,7 @@ def apply_all(field, snapshot, edits):
     if any(later.start < earlier.end for earlier, later in zip(ordered, ordered[1:])):
         raise ValueError("The suggestions overlap. Apply them one by one.")
     limit = snapshot.offset + len(snapshot.text)
-    if any(not snapshot.offset <= e.start < e.end <= limit or not e.replacement for e in ordered):
+    if any(not snapshot.offset <= e.start < e.end <= limit for e in ordered):
         raise ValueError(STALE)
     if not ordered:
         return
