@@ -227,6 +227,8 @@ class DesktopTests(unittest.TestCase):
         daemon.shell, daemon.node, daemon.listening = "", object(), True
         daemon.edits, daemon.originals, daemon.ignored, daemon.keep, daemon.hint = [], {}, [], [], None
         daemon.futures, daemon.timers, daemon.last_update = {}, {}, None
+        daemon.undo = None
+        daemon.changed = False
         daemon.message, daemon.opened = "", False
         daemon.cancelled = threading.Event()
         daemon.submit, daemon.publish, daemon.reset = Mock(), Mock(), Mock()
@@ -381,6 +383,134 @@ class DesktopTests(unittest.TestCase):
                 self.assertEqual(apply.call_args.args[2].replacement, "report")
             self.assertEqual(apply.call_count, 5)
 
+    def test_apply_offers_undo_for_the_new_span(self):
+        daemon = self.session("I has a pen.")
+        edit = Edit(0, 5, "I have", "Agreement.", "model")
+        daemon.edits, daemon.originals = [edit], {edit: "I has"}
+        daemon.later = Mock()
+        daemon.reset = lambda **options: Service.reset(daemon, **options)
+        with patch("belleprose.service.engine.apply"):
+            daemon.action("apply", 7, 0)
+        self.assertEqual(
+            daemon.undo,
+            ((Edit(0, 6, "I has", "", "undo"),), ("I have",)),
+        )
+        self.assertEqual([call.args for call in daemon.publish.call_args_list], [("Applied.", True)])
+
+    def test_apply_all_undo_ranges_follow_length_changes(self):
+        daemon = self.session("I has teh pen.")
+        edits = [
+            Edit(0, 5, "I have", "Agreement.", "model"),
+            Edit(6, 9, "the", "Spelling.", "spelling"),
+        ]
+        daemon.edits, daemon.originals = edits, {edits[0]: "I has", edits[1]: "teh"}
+        daemon.later = Mock()
+        daemon.reset = lambda **options: Service.reset(daemon, **options)
+        with patch("belleprose.service.engine.apply_all"):
+            daemon.action("apply_all", 7, 0)
+        self.assertEqual(
+            daemon.undo,
+            (
+                (
+                    Edit(0, 6, "I has", "", "undo"),
+                    Edit(7, 10, "teh", "", "undo"),
+                ),
+                ("I have", "the"),
+            ),
+        )
+
+    def test_undo_reverses_the_change_and_checks_again(self):
+        class Field:
+            def __init__(self, value):
+                self.value = value
+                self.caret = len(value)
+
+            def allowed(self):
+                return True
+
+            def snapshot(self):
+                return Snapshot(self.value, 0, len(self.value), self.caret)
+
+            def count(self):
+                return len(self.value)
+
+            def read(self, start, end):
+                return self.value[start:end]
+
+            def insert(self, position, text):
+                self.value = self.value[:position] + text + self.value[position:]
+
+            def delete(self, start, end):
+                self.value = self.value[:start] + self.value[end:]
+
+            def move(self, position):
+                self.caret = position
+
+        daemon = self.session("I has a pen.")
+        field = Field(daemon.snapshot.text)
+        daemon.field = lambda: field
+        edit = Edit(0, 5, "I have", "Agreement.", "model")
+        daemon.edits, daemon.originals = [edit], {edit: "I has"}
+        daemon.later = Mock()
+        daemon.reset = lambda **options: Service.reset(daemon, **options)
+        daemon.action("apply", 7, 0)
+        self.assertEqual(field.value, "I have a pen.")
+        daemon.later.reset_mock()
+        daemon.display_id = 8
+        daemon.action("undo", 8, 0)
+        self.assertEqual(field.value, "I has a pen.")
+        self.assertIsNone(daemon.undo)
+        daemon.later.assert_called_once_with("read", 300, daemon.check)
+        self.assertEqual(
+            [call.args for call in daemon.publish.call_args_list],
+            [("Applied.", True), ("Change undone.", True)],
+        )
+
+    def test_undo_refuses_text_that_has_already_changed(self):
+        class Field:
+            def __init__(self, value):
+                self.value = value
+                self.caret = len(value)
+                self.deletions = []
+
+            def allowed(self):
+                return True
+
+            def snapshot(self):
+                return Snapshot(self.value, 0, len(self.value), self.caret)
+
+            def count(self):
+                return len(self.value)
+
+            def read(self, start, end):
+                return self.value[start:end]
+
+            def insert(self, position, text):
+                self.value = self.value[:position] + text + self.value[position:]
+
+            def delete(self, start, end):
+                self.deletions.append((start, end))
+                self.value = self.value[:start] + self.value[end:]
+
+            def move(self, position):
+                self.caret = position
+
+        daemon = self.session("I has a pen.")
+        field = Field(daemon.snapshot.text)
+        daemon.field = lambda: field
+        edit = Edit(0, 5, "I have", "Agreement.", "model")
+        daemon.edits, daemon.originals = [edit], {edit: "I has"}
+        daemon.later = Mock()
+        daemon.reset = lambda **options: Service.reset(daemon, **options)
+        daemon.action("apply", 7, 0)
+        field.value = "I hide a pen."
+        field.deletions.clear()
+        daemon.display_id = 8
+        daemon.action("undo", 8, 0)
+        self.assertEqual(field.value, "I hide a pen.")
+        self.assertEqual(field.deletions, [])
+        self.assertEqual(daemon.publish.call_args.args, ("That change has already been edited.", True))
+
     def test_apply_all_leaves_distant_guesses_and_moves_ignored_words(self):
         daemon = self.session("I has kubernetes teh pen.")
         guess = Edit(6, 16, "Rubbernecks", "", "spelling", sure=False)
@@ -431,3 +561,19 @@ class DesktopTests(unittest.TestCase):
         self.assertFalse(daemon.ignored)
         self.assertIsNone(daemon.snapshot)
         self.assertEqual(daemon.keep, [])
+
+    def test_own_text_events_keep_the_undo_notice(self):
+        daemon = self.session()
+        node = daemon.node
+        daemon.undo = ((), ())
+        daemon.reset, daemon.later = Mock(), Mock()
+        daemon.event(
+            SimpleNamespace(
+                source=node,
+                type="object:text-caret-moved",
+                detail1=0,
+                detail2=0,
+            )
+        )
+        daemon.reset.assert_not_called()
+        daemon.later.assert_called_once_with("read", 220, daemon.check)

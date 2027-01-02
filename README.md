@@ -88,7 +88,7 @@ Sign out and back in. Open **Belleprose** to review the existing settings, inclu
 | Super + Alt + R | Rewrite using the selected style |
 | Super + Alt + B | Pause or resume checking for the session |
 
-You can also click **Next** to review other suggestions. **Apply all** applies every suggestion in the popup except distant dictionary guesses, which stay underlined because the word may be a name. A model shortcut checks selected text if present, otherwise the sentence at the cursor. Select up to 1,200 characters. If a field has just gained focus, type or move the caret once so the application sends an accessibility event.
+You can also click **Next** to review other suggestions. **Apply all** applies every suggestion in the popup except distant dictionary guesses, which stay underlined because the word may be a name. After **Apply** or **Apply all**, a short notice offers **Undo** for the last change. A model shortcut checks selected text if present, otherwise the sentence at the cursor. Select up to 1,200 characters. If a field has just gained focus, type or move the caret once so the application sends an accessibility event.
 
 ## Optional language models
 
