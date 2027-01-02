@@ -6,6 +6,7 @@ from concurrent.futures import Future
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from belleprose import config
 from belleprose.config import Settings
 from belleprose.engine import Snapshot
 from belleprose.types import Edit
@@ -170,6 +171,66 @@ class DesktopTests(unittest.TestCase):
         self.assertFalse(window.closing)
         window.busy, window.saving, window.dirty = True, False, False
         self.assertFalse(Preferences.close_request(window))
+
+    def test_save_writes_settings_before_a_new_key(self):
+        from belleprose.preferences import Preferences
+
+        previous = Settings(provider="off")
+        prefs = Settings(
+            provider="custom", url="https://example.org/chat", model="writer", use_key=True
+        )
+        window = SimpleNamespace(saved=previous)
+        calls = []
+        with (
+            patch("belleprose.preferences.config.save", side_effect=lambda value: calls.append(("save", value))),
+            patch("belleprose.preferences.keyring", side_effect=lambda *args: calls.append(("key", args))),
+        ):
+            Preferences.save_settings(window, prefs, "new-key", False)
+        self.assertEqual(calls, [("save", prefs), ("key", (prefs, "store", "new-key"))])
+
+    def test_failed_settings_write_never_stores_a_key(self):
+        from belleprose.preferences import Preferences
+
+        window = SimpleNamespace(saved=Settings(provider="off"))
+        with (
+            patch("belleprose.preferences.config.save", side_effect=OSError("full")),
+            patch("belleprose.preferences.keyring") as keyring,
+        ):
+            with self.assertRaises(OSError):
+                Preferences.save_settings(window, Settings(), "new-key", False)
+        keyring.assert_not_called()
+
+    def test_failed_key_write_restores_the_previous_settings(self):
+        from belleprose.preferences import Preferences
+
+        previous = Settings(enabled=True, provider="ollama", url=config.PROVIDERS["ollama"][1], model="old")
+        window = SimpleNamespace(saved=previous)
+        prefs = Settings(
+            enabled=True, provider="custom", url="https://example.org/chat", model="writer", use_key=True
+        )
+        with (
+            patch("belleprose.preferences.config.save") as save,
+            patch("belleprose.preferences.keyring", side_effect=ValueError("locked")),
+        ):
+            with self.assertRaisesRegex(ValueError, "locked"):
+                Preferences.save_settings(window, prefs, "new-key", False)
+        self.assertEqual([call.args[0] for call in save.call_args_list], [prefs, previous])
+
+    def test_failed_key_removal_restores_the_previous_provider(self):
+        from belleprose.preferences import Preferences
+
+        previous = Settings(
+            enabled=True, provider="custom", url="https://example.org/chat", model="writer", use_key=True
+        )
+        window = SimpleNamespace(saved=previous)
+        with (
+            patch("belleprose.preferences.config.save") as save,
+            patch("belleprose.preferences.keyring", side_effect=ValueError("locked")) as keyring,
+        ):
+            with self.assertRaisesRegex(ValueError, "locked"):
+                Preferences.save_settings(window, Settings(), "", True)
+        keyring.assert_called_once_with(previous, "clear")
+        self.assertEqual([call.args[0] for call in save.call_args_list], [Settings(), previous])
 
     def test_stale_result_and_stale_button_cannot_apply(self):
         daemon = Service.__new__(Service)
