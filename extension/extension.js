@@ -147,7 +147,8 @@ export default class Belleprose extends Extension {
                 this._draw();
                 return;
             }
-            this._show(this._open && !this._noticeOnly ? (this._index + 1) % this._state.items.length : 0);
+            this._show(this._open && !this._noticeOnly
+                ? (this._index + 1) % this._state.items.length : this._index);
             return;
         }
         // A notice hides the suggestions, so there is nothing to apply or ignore.

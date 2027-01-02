@@ -307,12 +307,14 @@ class Service:
                 error = str(exc) if type(exc) is ValueError else "Couldn’t check this text. Try again."
                 self.publish(error, manual)
             return
+        lead = None
         if manual:
             # What the model found leads. Offline suggestions follow where they do not overlap.
             others = [
                 e for e in self.edits if not any(p.start < e.end and e.start < p.end for p in edits)
             ]
             self.edits = edits + sorted(others, key=lambda e: abs(e.end - self.snapshot.caret))
+            lead = edits[0] if edits else None
         elif name == "local":
             self.edits = engine.merge(self.edits, edits)
         else:
@@ -323,6 +325,9 @@ class Service:
         if not manual:
             self.edits = sorted(self.edits, key=lambda e: abs(e.end - self.snapshot.caret))[:8]
         self.edits = self.edits[:8]
+        self.edits.sort(key=lambda e: (e.start, e.end))
+        if manual:
+            self.hint = self.edits.index(lead) if lead in self.edits else None
         self.remember()
         if name == "local":
             self.publish(self.message, self.opened)  # a model check may still show its progress
@@ -456,6 +461,17 @@ class Service:
         if fresh:
             self.display_id += 1
             self.display_key = key
+        if self.hint is not None:
+            index = self.hint
+        elif self.edits and self.snapshot is not None:
+            caret = self.snapshot.caret
+            index = min(
+                range(len(self.edits)),
+                key=lambda i: (abs(self.edits[i].end - caret), self.edits[i].start),
+            )
+        else:
+            index = 0
+        index = max(0, min(index, max(len(self.edits) - 1, 0)))
         payload = json.dumps(
             dict(
                 window=self.window,
@@ -463,7 +479,7 @@ class Service:
                 items=items,
                 message=message,
                 opened=opened,
-                index=self.hint or 0,
+                index=index,
                 # An open popup that carries a message is a notice, never a suggestion with Apply and Ignore.
                 notice=bool(opened and message),
                 paused=self.paused,
