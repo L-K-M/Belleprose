@@ -8,10 +8,22 @@ Create one beautiful, finished square desktop app icon for Belleprose, a writing
 
 ## Desktop sizes
 
-The installer uses the PNGs in `data/icons/`. To export them again, run this command from the project root with ImageMagick 7 installed.
+The installer uses the PNGs in `data/icons/`. The 16, 24 and 32 px launchers use
+[Belleprose-small.svg](Belleprose-small.svg), an optical-size redraw with a stronger ivory
+quill silhouette, a single peacock eye and fewer gilt details. Render those sizes with
+`rsvg-convert` (librsvg):
 
 ```sh
-for n in 16 24 32 48 64 96 128 192 256 512; do
+for n in 16 24 32; do
+    rsvg-convert -w "$n" -h "$n" artwork/Belleprose-small.svg \
+        -o "data/icons/${n}x${n}.png"
+done
+```
+
+Render the larger sizes from the original artwork with ImageMagick 7:
+
+```sh
+for n in 48 64 96 128 192 256 512; do
     magick artwork/Belleprose.png -filter Lanczos -resize "${n}x${n}" -strip \
         -define png:exclude-chunk=date,time "PNG32:data/icons/${n}x${n}.png"
 done
