@@ -129,6 +129,9 @@ class Service:
                     self.node = None
                 elif self.node:
                     self.later("read", 180, self.check)
+                if self.paused:
+                    # The screen lock unloads the extension, which then asks again with a new window.
+                    self.publish()
             else:
                 self.action(*params.unpack())
         except (GLib.Error, ValueError, RuntimeError):

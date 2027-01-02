@@ -7,11 +7,16 @@ import Shell from 'gi://Shell';
 import St from 'gi://St';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 
 const BUS = 'ch.lkmc.Belleprose.Service';
 const PATH = '/ch/lkmc/Belleprose';
 const actions = ['review', 'apply', 'ignore', 'check', 'rewrite', 'pause'];
 const kinds = {spelling: 'Spelling', grammar: 'Grammar', model: 'Model', rewrite: 'Rewrite'};
+
+function openSettings() {
+    Gio.DesktopAppInfo.new('ch.lkmc.Belleprose.desktop')?.launch([], null);
+}
 
 function label(text, style, strength = 1) {
     // The Shell's CSS has no opacity property, so quieter text is set on the actor.
@@ -65,6 +70,7 @@ export default class Belleprose extends Extension {
                 if (!this._alive)
                     return;
                 const state = JSON.parse(params.deepUnpack()[0]);
+                this._showPaused(state.paused && state.enabled);
                 if (!this._window || state.window !== this._token)
                     return;
                 if (state.revision !== this._state?.revision) {
@@ -88,8 +94,30 @@ export default class Belleprose extends Extension {
                 this._draw();
             });
         this._watch = Gio.bus_watch_name(Gio.BusType.SESSION, BUS, Gio.BusNameWatcherFlags.AUTO_START,
-            () => this._focus(), () => this._clear());
+            () => this._focus(), () => {
+                this._clear();
+                this._showPaused(false);  // a restarted service checks again
+            });
         this._focus();
+    }
+
+    _showPaused(paused) {
+        // The top bar shows nothing while checking works, and a way back while it is paused.
+        if (!paused) {
+            this._indicator?.destroy();
+            this._indicator = null;
+            return;
+        }
+        if (this._indicator)
+            return;
+        this._indicator = new PanelMenu.Button(0.5, 'Belleprose is paused');
+        this._indicator.add_child(new St.Icon({
+            gicon: Gio.ThemedIcon.new_from_names(
+                ['tools-check-spelling-symbolic', 'media-playback-pause-symbolic']),
+            style_class: 'system-status-icon', opacity: 140}));
+        this._indicator.menu.addAction('Resume checking', () => this._action('pause'));
+        this._indicator.menu.addAction('Settings', openSettings);
+        Main.panel.addToStatusArea(this.uuid, this._indicator);
     }
 
     _call(method, signature, args) {
@@ -342,7 +370,7 @@ export default class Belleprose extends Extension {
                 row.add_child(button('Apply all', () => this._action('apply_all')));
         } else if (!message.endsWith('…')) {
             row.add_child(button('Settings', () => {
-                Gio.DesktopAppInfo.new('ch.lkmc.Belleprose.desktop')?.launch([], null);
+                openSettings();
                 this._close();
             }));
         }
@@ -368,6 +396,7 @@ export default class Belleprose extends Extension {
             Main.wm.removeKeybinding('belleprose-' + action);
         this._detach();
         this._clear();
+        this._showPaused(false);
         this._keys = null;
     }
 }
