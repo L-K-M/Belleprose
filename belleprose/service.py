@@ -77,6 +77,7 @@ class Service:
         self.hint = None  # where the popup should continue after Ignore
         self.message, self.opened = "", False
         self.changed = False
+        self.read_pending = False
         self.ignored = []
         self.listener = A.EventListener.new(self.event)
         self.listening = False
@@ -170,6 +171,7 @@ class Service:
 
     def reset(self, *, changed=False):
         self.cancel()
+        self.read_pending = False
         self.snapshot = None
         self.changed = changed
         self.edits = []
@@ -199,6 +201,19 @@ class Service:
             self.keep.clear()
             self.changed = False
         typed = kind.startswith("object:text-changed")
+        if not typed:
+            if self.changed:
+                return
+            # Moving the caret does not invalidate the words already marked. Keep
+            # them visible while a fresh window is read; reset() would make them
+            # blink on every arrow key. A text change already owns the debounce.
+            self.cancel()
+            self.read_pending = True
+            if self.message.endswith("…"):
+                self.message, self.opened = "", bool(self.edits)
+                self.publish()
+            self.later("read", 220, self.check)
+            return
         self.reset(changed=typed or self.changed)
         self.later("read", 380 if typed else 220, self.check)
 
@@ -208,6 +223,7 @@ class Service:
         return Field(self.node, self.pid, self.app, self.settings)
 
     def check(self, manual=None):
+        self.read_pending = False
         try:
             snapshot = self.field().snapshot()
         except (ValueError, GLib.Error, RuntimeError):
@@ -420,7 +436,11 @@ class Service:
             self.publish()
         if self.edits:
             try:
-                if self.field().snapshot() != self.snapshot:
+                if self.read_pending:
+                    # The caret moved and the delayed read has not run yet. The
+                    # existing marks still refer to the previous snapshot.
+                    self.publish(self.message, self.opened)
+                elif self.field().snapshot() != self.snapshot:
                     self.reset()
                 else:
                     self.publish(self.message, self.opened)
