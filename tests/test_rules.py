@@ -30,6 +30,29 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(corrected("You Is right"), "You Are right")
         self.assertEqual(corrected("She Have a car"), "She Has a car")
 
+    def test_third_person_agreement_after_auxiliaries_and_compounds(self):
+        for text in (
+            "Did he have it?",
+            "Does she have a car?",
+            "Does it have a name?",
+            "Didn't he have the key?",
+            "Can he have another chance?",
+            "She should have called.",
+            "You and he are friends.",
+            "Tom and she are classmates.",
+            "Neither he nor she are available.",
+        ):
+            self.assertEqual(check(text), [], text)
+        for wrong, right in (
+            ("He have it.", "He has it."),
+            ("She have a car.", "She has a car."),
+            ("It have a name.", "It has a name."),
+            ("He are late.", "He is late."),
+            ("She are ready.", "She is ready."),
+            ("It are here.", "It is here."),
+        ):
+            self.assertEqual(corrected(wrong), right, wrong)
+
     def test_repeated_words(self):
         self.assertEqual(corrected("the the cat"), "the cat")
         self.assertEqual(corrected("We we went home"), "We went home")
@@ -100,6 +123,19 @@ class RuleTests(unittest.TestCase):
             "an E type",
         ):
             self.assertEqual(check(text), [], text)
+
+    def test_capital_a_as_a_name_is_not_an_article(self):
+        for text in (
+            "Plan A is good.",
+            "Vitamin A is important.",
+            "A is for apple.",
+            "Building A has two exits.",
+            "Option A can improve the result.",
+            "The letter A follows Z.",
+        ):
+            self.assertEqual(check(text), [], text)
+        self.assertEqual(corrected("A apple is on the table."), "An apple is on the table.")
+        self.assertEqual(corrected("a apple"), "an apple")
 
     def test_labels_named_i_are_untouched(self):
         for text in (

@@ -267,6 +267,36 @@ def _pronoun_i(m: re.Match) -> str | tuple[str, str] | None:
     return m[1] + m[2] + _case_like(m[3], expected), reason
 
 
+# A finite verb directly before a subject pronoun usually takes a bare infinitive:
+# "Did he have it?", "Does she have a car?", "We can have both."
+_BARE_INFINITIVE = {
+    "do", "does", "did", "can", "could", "will", "would", "shall", "should",
+    "may", "might", "must", "let", "lets", "make", "makes", "made",
+    "help", "helps", "helped",
+    "don't", "doesn't", "didn't", "can't", "couldn't", "won't", "wouldn't",
+    "shouldn't", "mustn't", "cannot", "dont", "doesnt", "didnt", "cant",
+    "couldnt", "wont", "wouldnt", "shouldnt", "mustnt",
+}
+
+
+def _pronoun_third(m: re.Match) -> str | None:
+    """Fix he/she/it agreement without overriding an auxiliary or compound subject."""
+    verb = m[3].lower()
+    before = m.string[: m.start()]
+    previous = re.search(r"([\w'-]+)[ \t]+$", before)
+    word = previous[1].casefold() if previous else ""
+    if verb == "have" and word in _BARE_INFINITIVE:
+        return None  # "Did he have it?", "She can have the last one."
+    if verb == "are" and word in {"and", "or", "nor"}:
+        return None  # "You and he are friends."
+    expected, reason = (
+        ("has", "Use 'has' with a singular third-person subject.")
+        if verb == "have"
+        else ("is", "Use 'is' with a singular third-person subject.")
+    )
+    return m[1] + m[2] + _case_like(m[3], expected)
+
+
 # Words that start with the sound "you" take "a": a unicycle, a user, a utopia, a uranium mine.
 # "un-" before an i ("unironic", "unissued") and "us", "usher", "utter", "utmost" start with "uh".
 _YOU_SOUND = re.compile(
@@ -275,10 +305,23 @@ _YOU_SOUND = re.compile(
     r"|t(?!t|m)|s[aeu]|k|bi|r[aeiou]|v)"
 )
 
+# A capital A followed by a verb is the name of a letter or option, not an article:
+# "Plan A is good", "Vitamin A can help", "A is for apple".
+_LETTER_VERBS = {
+    "is", "was", "are", "were", "has", "have", "had", "does", "did", "means", "meant",
+    "denotes", "represents", "stands", "follows", "precedes", "comes", "belongs",
+    "refers", "indicates", "shows", "contains", "includes", "costs", "takes", "gives",
+    "looks", "seems", "appears", "remains", "can", "could", "will", "would", "shall",
+    "should", "may", "might", "must",
+}
+
 
 def _article(m: re.Match) -> str | None:
     word = m[3]
     low = word.lower()
+    article = m[1]
+    if article == "A" and low in _LETTER_VERBS:
+        return None
     if (
         any(c.isdigit() for c in word)
         or (word.isupper() and len(word) > 1)
@@ -295,7 +338,6 @@ def _article(m: re.Match) -> str | None:
         expected = "an"
     else:
         expected = "a"
-    article = m[1]
     if article.lower() == expected:
         return None
     if len(article) > 1 and article.isupper():
@@ -362,12 +404,12 @@ _RULES = (
     ),
     _r(
         r"\b(he|she|it)(\s+)(have)\b",
-        lambda m: m[1] + m[2] + _case_like(m[3], "has"),
+        _pronoun_third,
         "Use 'has' with a singular third-person subject.",
     ),
     _r(
         r"\b(he|she|it)(\s+)(are)\b",
-        lambda m: m[1] + m[2] + _case_like(m[3], "is"),
+        _pronoun_third,
         "Use 'is' with a singular third-person subject.",
     ),
     # Repeated words, including across arbitrary whitespace.
