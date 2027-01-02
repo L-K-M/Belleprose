@@ -275,10 +275,26 @@ _YOU_SOUND = re.compile(
     r"|t(?!t|m)|s[aeu]|k|bi|r[aeiou]|v)"
 )
 
+# A capital "A" is often a label or letter name, and "a"/"an" followed by a verb is not an article.
+_FOLLOWING_VERBS = {
+    "is", "are", "was", "were", "be", "been", "being", "has", "have", "had", "do", "does", "did",
+    "can", "could", "will", "would", "shall", "should", "may", "might", "must", "means", "works",
+    "looks", "sounds", "seems", "appears", "begins", "comes", "goes", "stands", "contains",
+    "represents", "denotes", "indicates", "refers", "starts", "ends", "follows", "precedes",
+    "equals", "remains", "becomes", "helps", "makes", "takes", "gives", "says", "shows", "uses",
+    "needs", "requires", "belongs",
+}
+_SENTENCE_START = re.compile(r"(?:^|[.!?…][\"'”’)\]]*|[\n\r]|[“‘\"'(\[]|[-–—])\s*$")
+
 
 def _article(m: re.Match) -> str | None:
     word = m[3]
     low = word.lower()
+    article = m[1]
+    if (article in ("a", "A") and low in _FOLLOWING_VERBS) or (
+        article == "A" and not _SENTENCE_START.search(m.string[: m.start()])
+    ):
+        return None  # a letter, symbol or name ("Plan A is", "A works"), not an article
     if (
         any(c.isdigit() for c in word)
         or (word.isupper() and len(word) > 1)
@@ -295,7 +311,6 @@ def _article(m: re.Match) -> str | None:
         expected = "an"
     else:
         expected = "a"
-    article = m[1]
     if article.lower() == expected:
         return None
     if len(article) > 1 and article.isupper():
