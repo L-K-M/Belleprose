@@ -10,8 +10,14 @@ from .model import LIMIT
 from .types import Edit
 
 # Keep a line break and its indentation in one separator so its end
-# is the first character of the next sentence.
-BOUNDARY = re.compile(r"(?<=[.!?。！？])\s+|[\r\n]\s*")
+# is the first character of the next sentence. Closing punctuation belongs to the
+# preceding sentence, so include it in the separator after the sentence mark.
+_CLOSERS = ")]}\"'”’"
+BOUNDARY = re.compile(rf"(?<=[.!?。！？])[{re.escape(_CLOSERS)}]*\s+|[\r\n]\s*")
+# Only unambiguous, common abbreviations. A period in these is not a sentence end.
+_ABBREVIATION = re.compile(
+    r"(?:\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St)\.|(?:e\.g|i\.e)\.)$", re.I
+)
 WORD = re.compile(r"(?<![\w'-])[^\W\d_]+(?:['’][^\W\d_]+)?(?![\w'-])")
 STALE = "The text changed. Check it again."
 PARTIAL = "Couldn’t verify the change. Check the field and undo if needed."
@@ -34,13 +40,16 @@ class Snapshot:
             cursor = self.caret - self.offset
             start, end = 0, len(self.text)
             for boundary in BOUNDARY.finditer(self.text):
+                if _ABBREVIATION.search(self.text[: boundary.start()]):
+                    continue
                 at_next_sentence = boundary.end() == cursor and bool(self.text[cursor:].strip())
                 if boundary.end() <= cursor and (
                     self.text[boundary.end() : cursor].strip() or at_next_sentence
                 ):
                     start = boundary.end()
                 elif boundary.start() >= cursor or boundary.end() >= cursor:
-                    end = boundary.start()
+                    closing = len(boundary[0]) - len(boundary[0].lstrip(_CLOSERS))
+                    end = boundary.start() + closing
                     break
             if (start == 0 and self.offset) or (
                 end == len(self.text) and self.offset + end < self.total

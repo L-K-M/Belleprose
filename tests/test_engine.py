@@ -84,6 +84,53 @@ class EngineTests(unittest.TestCase):
         snap = engine.Snapshot(text, 300, 300 + len(text), start)
         self.assertEqual(snap.scope(), (start, "Next line."))
 
+    def test_scope_does_not_split_common_abbreviations(self):
+        text = "Dr. Smith has finished the report."
+        for caret in range(len(text) + 1):
+            with self.subTest(caret=caret):
+                self.assertEqual(
+                    engine.Snapshot(text, 0, len(text), caret).scope(), (0, text)
+                )
+        for text in (
+            "Ask Mr. Smith to call.",
+            "Mrs. Smith and Ms. Jones arrived.",
+            "Prof. Smith wrote it, e.g. in 1999.",
+            "Use fruit, i.e. apples and pears.",
+            "St. Mary is open.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    engine.Snapshot(text, 0, len(text), len(text) // 2).scope(), (0, text)
+                )
+
+    def test_scope_still_splits_after_an_abbreviated_sentence(self):
+        text = "I visited Dr. Smith. He left."
+        second = text.index("He left")
+        for caret in range(second):
+            with self.subTest(caret=caret):
+                self.assertEqual(
+                    engine.Snapshot(text, 0, len(text), caret).scope(),
+                    (0, "I visited Dr. Smith."),
+                )
+        self.assertEqual(
+            engine.Snapshot(text, 0, len(text), second).scope(), (second, "He left.")
+        )
+
+    def test_scope_splits_after_closing_quotes_and_brackets(self):
+        for text, first in (
+            ('He said "Stop." Then left.', 'He said "Stop."'),
+            ("He said ‘Stop.’ Then left.", "He said ‘Stop.’"),
+            ("He said (Stop.) Then left.", "He said (Stop.)"),
+            ('He said "Stop!" Then left.', 'He said "Stop!"'),
+            ("He asked why? Then left.", "He asked why?"),
+        ):
+            with self.subTest(text=text):
+                snap = engine.Snapshot(text, 0, len(text), len(first) + 2)
+                self.assertEqual(
+                    engine.Snapshot(text, 0, len(text), len(first)).scope(), (0, first)
+                )
+                self.assertEqual(snap.scope(), (len(first) + 1, "Then left."))
+
     def test_reject_partial_and_long_selections(self):
         for snap in [
             replace(SNAP, caret=43),
