@@ -57,6 +57,7 @@ def fenced_spans(text: str) -> list[tuple[int, int]]:
 _PROTECTED = (
     re.compile(r"\b(?:https?://|www\.)\S+", re.I),
     re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"),
+    re.compile(r"[#@]\w+"),
     re.compile(r"`[^`]*`"),
     re.compile(r'"[^"\n]*"|“[^”\n]*”'),
     re.compile(r"\b\w*_\w+\b"),
