@@ -34,6 +34,11 @@ do not propose them again without a new reason:
 - #58 — an icon in the top bar while checking is paused (entry 12, part of entry 49).
 - #59 — underlines stay during caret moves, typing and Apply (entry 46); reading order (entry 6).
 - #60 — the card fades and grows in from its word.
+- #37 — auxiliary verbs, compound subjects and letter labels no longer cause false agreement/article
+  edits; single quotes are protected and inline backticks no longer span lines (entry 35, former 59–60).
+- #52 — malformed Shell updates leave the current card untouched, wide alternative lists stack inside
+  the scroll view, and selection follows the Shell accent (entries 37 and 62, part of 66).
+- #64 — model corrections respect always-ignored words and phrases (former entry 61).
 
 ## Performance
 
@@ -43,6 +48,10 @@ do not propose them again without a new reason:
    During Apply the service cannot process AT-SPI events or publish updates. Suggested
    fix: submit apply to the `local` worker thread (`Service.work["local"]`) and complete
    via `GLib.idle_add`, keeping the existing revision checks so stale applies are dropped.
+   The Shell's `_call()` also times out after four seconds and reports “Start the Belleprose
+   service” even when a slow Apply all is still running. Coordinate the client timeout and
+   progress/error copy with the worker-thread change instead of treating every timeout as a
+   stopped service.
 3. **`Service.refresh()` polls every 450 ms** — `belleprose/service.py`: re-reads
    `settings.json` from disk, and while suggestions are shown re-reads the full field
    snapshot plus recomputes every edit's character extents (~24 synchronous AT-SPI calls
@@ -85,7 +94,10 @@ numbers above are cross-referenced rather than repeated; nothing above was remov
 14. **Orphaned API key on failed save** — `belleprose/preferences.py` `Preferences.run()`:
     the new key is stored in the keyring *before* `config.save(prefs)`; if the save then
     fails, the key remains for a provider that was never configured. Store after a
-    successful save, or clear the key on failure.
+    successful save, or clear the key on failure. The reverse ordering is not sufficient:
+    “Remove saved key” currently clears the old credential before saving, so a failed save
+    can leave the previous provider configured without its key. Design rollback across the
+    settings file and keyring, and coordinate this with the dictionary-install preferences work.
 16. **Redundant empty publishes (trivial)** — `Service.publish()` sets
     `last_update = None` for payloads without items or message, so identical empty
     updates are re-emitted. Harmless; tidy-up only.
@@ -166,7 +178,9 @@ turned out to duplicate concurrent work are cross-referenced there rather than r
     lines, and broad slash-containing tokens can protect more prose than intended. When the
     text window starts inside a fenced block, its closing fence reads as an opening one and the
     prose after it is not checked. Add focused regression cases before tightening these
-    heuristics; stay conservative rather than building a broad parser.
+    heuristics; stay conservative rather than building a broad parser. **In review:** #37
+    protects boundary-aware straight/curly single quotes and keeps inline backticks on one
+    line. Fenced windows and slash-containing tokens remain open.
 36. **Wrapped ranges still get incomplete underlines** — `Field.rect()` falls back to the
     first character when a range crosses lines. Proper line fragments need multiple
     geometry spans, but naive per-character AT-SPI calls would worsen the 450 ms polling
@@ -174,7 +188,10 @@ turned out to duplicate concurrent work are cross-referenced there rather than r
 37. **Shell update payloads are not shape-checked** — `extension/extension.js` calls
     `JSON.parse()` and then trusts `state.items`. A malformed payload should not throw in
     the Shell main loop even though the service is the expected sender. Wrap parsing in
-    `try`/`catch` and validate the small schema before updating state.
+    `try`/`catch` and validate the small schema before updating state. **In review:** #52
+    validates the envelope and item fields in `_update()` and leaves the previous state intact
+    on failure; the headless Shell check injected malformed JSON, null items, bad rectangles
+    and non-string alternatives.
 38. **Exclusion picker has no empty state** — filtering installed apps in
     `preferences.py` can leave a blank boxed list. Add a visible no-matches/loading state.
 39. **Provider setup errors are not actionable enough** — authentication, quota, offline
@@ -215,7 +232,8 @@ turned out to duplicate concurrent work are cross-referenced there rather than r
   window (Shell hot-reloads `Main.wm` bindings on schema changes); today the shortcuts
   dialog only points to GNOME Settings.
 - Accent colour for the selected underline, which still uses a fixed blue. The St variable is
-  `-st-accent-color` (the GTK names do not exist in the Shell theme).
+  `-st-accent-color` (the GTK names do not exist in the Shell theme). **In review:** #52 changes
+  the selected underline only; the normal underline palette and high-contrast work remain open.
 - Show which dictionary produced a spelling suggestion (e.g. "per de_DE") in the card
   reason when several dictionaries are enabled.
 - Wavy squiggle underlines (repeating-linear-gradient) instead of a solid bar.
@@ -264,6 +282,11 @@ turned out to duplicate concurrent work are cross-referenced there rather than r
 - On 2026-12-29 the merged card, notices, Apply all and click targets were checked by hand in
   a headless GNOME Shell 50, and the settings window under Xvfb. Shell 49 and 51, a real
   keyring and a real model provider were not part of that.
+- On 2027-01-02 the Step 5.3 branches passed Fedora 44 with no skips: 137 tests for #37, 132 for
+  #52 and 134 for #64. The #52 headless Shell pass checked malformed updates, light/dark cards,
+  a yellow system accent, 2× text and four long alternatives in the scrollable stacked layout.
+  Scrolling to and applying the last controlled alternative, Shell 49/51, high-contrast themes,
+  physical multi-monitor layouts and live providers remain unverified.
 
 ## Additional findings (glm-5-4 review)
 
@@ -361,7 +384,10 @@ under “In review” above; duplicates of earlier entries are cross-referenced 
     destroys trailing options until the row fits. Try wrapping the buttons inside the
     existing scroll view, preserving each original `apply:N` index. Keep short lists
     on one line. Test four long alternatives with enlarged text, scroll to the last,
-    apply it and verify the replacement and that the action row stays visible.
+    apply it and verify the replacement and that the action row stays visible. **In review:**
+    #52 stacks a wide row without deleting choices. The headless check kept all four controlled
+    long alternatives reachable in the scroll view at 2× text; applying the last one still
+    needs an end-to-end check with a real four-option dictionary result.
 63. **Show which edits Apply all covers** — `_card()` offers Apply all when two or
     more edits are sure, even while displaying a distant guess that will be skipped.
     Try “Apply 2 of 3” for mixed lists and explain on the uncertain item that it
@@ -392,7 +418,8 @@ under “In review” above; duplicates of earlier entries are cross-referenced 
     accent. Before changing them, render light, dark and high-contrast themes and measure
     contrast; prefer semantic St colours where supported. Keep a non-colour distinction
     between spelling and grammar (for example dashed versus solid) so the cue does not
-    depend on red versus green alone.
+    depend on red versus green alone. **In review:** #52 makes selection follow
+    `-st-accent-color`; normal underline colours and high-contrast/non-colour cues remain open.
 
 ## Additional findings (opus-5-6 review, 2027-01-02)
 
@@ -421,3 +448,13 @@ under “In review” above; duplicates of earlier entries are cross-referenced 
   through the app itself, and sample the number of underline actors every 8 ms to measure flicker.
 - Good probes for the offline rules are short correct sentences, run through `rules.check()`: every
   edit is a bug, and **Apply all** would write it into the text.
+
+## Step 5.3 findings (2027-01-02)
+
+73. **Unreadable settings silently become defaults** — `service.py` `current_settings()`
+    converts an invalid or unreadable settings file into `Settings()`. `refresh()` then treats
+    that as a real preference change and disables checking without showing the useful “Save them
+    again” error from `config.load()`. Retain the last known-good settings, show one actionable
+    notice, and define what happens when the file becomes readable again. This was confirmed in
+    code but not reproduced with a live file failure. Related: entry 50 should surface the same
+    settings/field verdict instead of leaving the user to infer why checking stopped.
