@@ -214,7 +214,8 @@ export default class Belleprose extends Extension {
             Main.overview.visible || Main.sessionMode.isLocked)
             return;
         const {items, message} = this._state;
-        if (!items.length && !message)
+        const showPaused = this._state.paused === true && !items.length && !message;
+        if (!items.length && !message && !showPaused)
             return;
         const frame = this._window.get_frame_rect();
         const area = Main.layoutManager.getWorkAreaForMonitor(this._window.get_monitor());
@@ -247,7 +248,7 @@ export default class Belleprose extends Extension {
                 anchor = {x, y, height};
             count++;
         });
-        if (!this._open && count === items.length && !message)
+        if (!this._open && count === items.length && !message && !showPaused)
             return;
         const right = area.x + area.width - 8 * scale;
         const bottom = area.y + area.height - 8 * scale;
@@ -261,11 +262,11 @@ export default class Belleprose extends Extension {
             card = this._card(this._noticeOnly ? null : items[this._index],
                 this._noticeOnly ? message : '', items);
         } else {
-            const accessibleName = message ? 'Show message' : items.length === 1
-                ? 'Review 1 suggestion' : `Review ${items.length} suggestions`;
-            card = new St.Button({label: message ? '!' : String(items.length),
+            const accessibleName = message ? 'Show message' : showPaused ? 'Resume checking'
+                : items.length === 1 ? 'Review 1 suggestion' : `Review ${items.length} suggestions`;
+            card = new St.Button({label: message ? '!' : showPaused ? 'Paused' : String(items.length),
                 style_class: 'belleprose-badge', reactive: true, accessible_name: accessibleName});
-            card.connect('clicked', () => this._action('review'));
+            card.connect('clicked', () => this._action(showPaused ? 'pause' : 'review'));
         }
         this._place(card, 0, 0);
         if (this._open) {
@@ -286,6 +287,17 @@ export default class Belleprose extends Extension {
             ? y - (anchor?.height ?? 0) - height - 6 * scale : y + 7 * scale;
         card.set_position(Math.round(Math.max(area.x + 8, Math.min(x, right - width))),
             Math.round(Math.max(area.y + 8, Math.min(top, bottom - height))));
+        if (showPaused) {
+            // A persistent status must not cover the field. Use free space around floating windows.
+            const above = frame.y - height - 15 * scale;
+            const outside = frame.x + frame.width + 8 * scale;
+            if (above >= area.y + 8 * scale) {
+                const pausedX = Math.max(area.x + 8, Math.min(frame.x + frame.width - width, right - width));
+                card.set_position(Math.round(pausedX), Math.round(above));
+            } else if (outside + width <= right) {
+                card.set_position(Math.round(outside), card.y);
+            }
+        }
         if (message && !message.endsWith('…') && this._open && this._noticeOnly) {
             this._timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 5500, () => {
                 this._timer = 0;
