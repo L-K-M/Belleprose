@@ -236,6 +236,7 @@ def local(snapshot, settings, dictionaries):
     edits = [e for e in edits if not ignored(e.start, e.end)]
     spelling = []
     if dictionaries:
+        by_word = {}  # Exact case, scoped to this snapshot and its dictionaries.
         protected = rules.protected_spans(text)
         for m in WORD.finditer(text):
             if touches_mark(*m.span()) or ignored(*m.span()):
@@ -250,7 +251,9 @@ def local(snapshot, settings, dictionaries):
                 continue
             if any(a < m.end() and m.start() < b for a, b in protected):
                 continue
-            options, close = suggestions(word, dictionaries)
+            if word not in by_word:
+                by_word[word] = suggestions(word, dictionaries)
+            options, close = by_word[word]
             if options:
                 reason = "" if close else "The dictionary has no close match."
                 edit = Edit(*m.span(), options[0], reason, "spelling", tuple(options[1:]), close)

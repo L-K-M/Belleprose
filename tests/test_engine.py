@@ -287,6 +287,27 @@ class EngineTests(unittest.TestCase):
         shorter = Edit(10, 14, "pin", "Wrong word.", "model")
         self.assertEqual(engine.shifted([(0, "I"), (16, "x")], shorter), [(0, "I"), (15, "x")])
 
+    def test_repeated_spellings_are_ranked_once_per_scan_and_case(self):
+        calls = []
+
+        class Lexicon:
+            def check(self, word):
+                return False
+
+            def suggest(self, word):
+                calls.append(word)
+                return {"smal": ["small"], "Smal": ["Small"]}.get(word, [])
+
+        text = "smal smal Smal blorp blorp"
+        snapshot = engine.Snapshot(text, 0, len(text), 0)
+        for _ in range(2):
+            edits = engine.local(snapshot, Settings(grammar=False), (Lexicon(),))
+            self.assertEqual(
+                [(e.start, e.replacement) for e in edits],
+                [(0, "small"), (5, "small"), (10, "Small")],
+            )
+        self.assertEqual(calls, ["smal", "Smal", "blorp"] * 2)
+
     def test_merge_dictionary(self):
         class Lexicon:
             def check(self, word):
