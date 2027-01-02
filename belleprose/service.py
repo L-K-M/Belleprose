@@ -198,9 +198,62 @@ class Service:
             self.ignored.clear()
             self.keep.clear()
             self.changed = False
+            typed = kind.startswith("object:text-changed")
+            self.reset(changed=typed)
+            self.later("read", 380 if typed else 220, self.check)
+            return
         typed = kind.startswith("object:text-changed")
-        self.reset(changed=typed or self.changed)
+        had_edits = bool(self.edits)
+        self.cancel()
+        self.message, self.opened = "", False
+        self.hint = None
+        self.changed = typed or self.changed
+        if typed:
+            change = kind.rsplit(":", 1)[-1]
+            start, length = getattr(event, "detail1", None), getattr(event, "detail2", None)
+            if change not in {"insert", "delete"} or not isinstance(start, int) or not isinstance(length, int):
+                self.edits, self.originals, self.ignored, self.keep = [], {}, [], []
+            elif start >= 0 and length > 0:
+                self.shift_edits(change == "insert", start, length)
+        if self.edits or self.last_update or had_edits:
+            self.publish()
         self.later("read", 380 if typed else 220, self.check)
+
+    def shift_edits(self, inserted, start, length):
+        """Keep text edits and ignores visible while moving their offsets past a host edit."""
+        delta = length if inserted else -length
+
+        def move(value, size):
+            end = value + size
+            if end <= start:
+                return value
+            if inserted and value >= start:
+                return value + delta
+            if not inserted and value >= start + length:
+                return value - length
+            return None
+
+        edits = []
+        originals = {}
+        for edit in self.edits:
+            shifted = move(edit.start, edit.end - edit.start)
+            if shifted is None:
+                continue
+            moved = replace(edit, start=shifted, end=shifted + edit.end - edit.start)
+            edits.append(moved)
+            originals[moved] = self.originals.get(edit, self.original(edit.start, edit.end))
+        self.edits, self.originals = edits, originals
+        self.ignored = [
+            (moved, word)
+            for pos, word in self.ignored
+            if (moved := move(pos, len(word))) is not None
+        ]
+        keep = []
+        for edit, word in self.keep:
+            shifted = move(edit.start, edit.end - edit.start)
+            if shifted is not None:
+                keep.append((replace(edit, start=shifted, end=shifted + edit.end - edit.start), word))
+        self.keep = keep
 
     def field(self):
         if not self.node or not self.listening or not self.pid or current_settings() != self.settings:
@@ -442,7 +495,7 @@ class Service:
             for e in self.edits:
                 items.append(
                     dict(
-                        old=self.original(e.start, e.end),
+                        old=self.originals[e] if e in self.originals else self.original(e.start, e.end),
                         new=e.replacement,
                         reason=e.reason,
                         kind=e.kind,
