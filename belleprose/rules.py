@@ -161,6 +161,11 @@ _SILENT_H = ("hour", "honest", "honor", "honour", "heir")
 _NEEDS_A = {"ewe", "ewes", "ewer", "one", "once"}
 # Both articles are in use, or the word has two pronunciations.
 _EITHER = {"unionized", "unionised", "ushanka"}
+_A_LABEL_VERBS = {
+    "is", "are", "was", "were", "has", "have", "had", "do", "does", "did",
+    "can", "could", "will", "would", "shall", "should", "may", "might", "must",
+    "seems", "appears", "means",
+}
 _PARTICIPLE = {
     "went": "gone",
     "came": "come",
@@ -233,6 +238,8 @@ def _repeat(m: re.Match) -> str | None:
     if word.isdigit() or low in _DOUBLED_OK:
         return None
     second = m.string[m.end(2) : m.end(2) + len(word)]
+    if low == "a" and second == "A":
+        return None
     if low in _DOUBLED_ALONE:
         before, after = m.string[: m.start()].rstrip(" \t"), m.string[m.end(2) + len(word) :]
         if (not before or before[-1] in ".!?;:,\n\"'“‘(—–-") and re.match(r"[.!?,;:…\n\"'”’)]|$", after):
@@ -279,10 +286,14 @@ _YOU_SOUND = re.compile(
 def _article(m: re.Match) -> str | None:
     word = m[3]
     low = word.lower()
+    if m[1] == "A" and (
+        re.search(r"\w\s*$", m.string[: m.start()]) or low in _A_LABEL_VERBS
+    ):
+        return None
     if (
         any(c.isdigit() for c in word)
         or (word.isupper() and len(word) > 1)
-        or re.fullmatch(r"[A-Za-z](?:-.*)?", word)
+        or (word != "A" and re.fullmatch(r"[A-Za-z](?:-.*)?", word))
     ):
         return None  # acronyms, letter grades and code-like tokens
     if low in _EITHER:

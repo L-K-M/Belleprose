@@ -101,6 +101,19 @@ class RuleTests(unittest.TestCase):
         ):
             self.assertEqual(check(text), [], text)
 
+    def test_capital_a_labels_are_not_articles(self):
+        for text in (
+            "Plan A is good.",
+            "Vitamin A is important.",
+            "A is the first letter.",
+            "A means excellent in this class.",
+        ):
+            self.assertEqual(check(text), [], text)
+        self.assertEqual(corrected("A apple a day."), "An apple a day.")
+        self.assertEqual(corrected("I have a apple."), "I have an apple.")
+        self.assertEqual(corrected("I scored a A in maths."), "I scored an A in maths.")
+        self.assertEqual(corrected("A A is a good result."), "An A is a good result.")
+
     def test_labels_named_i_are_untouched(self):
         for text in (
             "Chapter I is long.",
