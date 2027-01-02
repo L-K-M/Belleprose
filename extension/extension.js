@@ -31,6 +31,14 @@ function button(title, callback, style = '') {
     return widget;
 }
 
+function iconButton(icon, name, callback) {
+    const widget = new St.Button({icon_name: icon, accessible_name: name,
+        style_class: 'icon-button flat belleprose-icon', can_focus: false, reactive: true,
+        y_align: Clutter.ActorAlign.CENTER});
+    widget.connect('clicked', callback);
+    return widget;
+}
+
 export default class Belleprose extends Extension {
     enable() {
         this._actors = [];
@@ -151,7 +159,7 @@ export default class Belleprose extends Extension {
             return;
         }
         // A notice hides the suggestions, so there is nothing to apply or ignore.
-        if ((action === 'ignore' || action.startsWith('apply')) &&
+        if ((action === 'ignore' || action === 'never' || action.startsWith('apply')) &&
             (!this._open || this._noticeOnly || !this._state?.items.length))
             return;
         this._call('Action', '(sui)', [action, this._state?.revision ?? 0, this._index]);
@@ -270,7 +278,7 @@ export default class Belleprose extends Extension {
         this._place(card, 0, 0);
         if (this._open) {
             // Large system text makes the buttons wider. They must not stick out of the card.
-            const buttons = card.get_last_child().get_preferred_width(-1)[1];
+            const buttons = card._buttons?.get_preferred_width(-1)[1] ?? 0;
             room = Math.min(Math.max(room, buttons), area.width - 46 * scale);
             card.style = 'max-width: ' + Math.ceil(room / scale) + 'px;';
         }
@@ -303,15 +311,24 @@ export default class Belleprose extends Extension {
             style_class: 'belleprose-sheet popup-menu-content', reactive: true});
         const content = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL,
             style_class: 'belleprose-copy'});
-        if (message)
-            content.add_child(label(message, 'belleprose-reason'));
+        // The header moves between suggestions and closes the card; the row below holds what changes
+        // something.
+        const header = new St.BoxLayout({style_class: 'belleprose-header'});
+        const title = message ? label(message, 'belleprose-reason')
+            : label(kinds[item.kind] ?? 'Suggestion', 'belleprose-kind', 0.65);
+        title.y_align = Clutter.ActorAlign.CENTER;
+        header.add_child(title);
+        if (item && total > 1) {
+            const step = by => this._show((this._index + by + total) % total);
+            header.add_child(iconButton('go-previous-symbolic', 'Previous suggestion', () => step(-1)));
+            header.add_child(new St.Label({text: `${this._index + 1} of ${total}`,
+                style_class: 'belleprose-count', opacity: Math.round(255 * 0.65),
+                y_align: Clutter.ActorAlign.CENTER}));
+            header.add_child(iconButton('go-next-symbolic', 'Next suggestion', () => step(1)));
+        }
+        header.add_child(iconButton('window-close-symbolic', 'Close', () => this._close()));
+        sheet.add_child(header);
         if (item) {
-            const about = new St.BoxLayout();
-            about.add_child(label(kinds[item.kind] ?? 'Suggestion', 'belleprose-kind', 0.65));
-            if (total > 1)
-                about.add_child(new St.Label({text: `${this._index + 1} of ${total}`,
-                    style_class: 'belleprose-count', opacity: Math.round(255 * 0.65)}));
-            content.add_child(about);
             // A struck-through sentence is hard to compare, so a rewrite only dims the original.
             content.add_child(label(item.old,
                 item.kind === 'rewrite' ? 'belleprose-original' : 'belleprose-original belleprose-replaced', 0.65));
@@ -327,16 +344,18 @@ export default class Belleprose extends Extension {
                 sheet._options = options;
             }
         }
-        const scroll = new St.ScrollView({style: 'max-height: 220px;', overlay_scrollbars: true});
-        scroll.set_policy(St.PolicyType.NEVER, St.PolicyType.AUTOMATIC);
-        scroll.set_child(content);
-        sheet.add_child(scroll);
+        if (item) {
+            const scroll = new St.ScrollView({style: 'max-height: 220px;', overlay_scrollbars: true});
+            scroll.set_policy(St.PolicyType.NEVER, St.PolicyType.AUTOMATIC);
+            scroll.set_child(content);
+            sheet.add_child(scroll);
+        }
         const row = new St.BoxLayout({style_class: 'belleprose-buttons'});
         if (item) {
             row.add_child(button('Apply', () => this._action('apply'), 'belleprose-accept'));
             row.add_child(button('Ignore', () => this._action('ignore')));
-            if (total > 1)
-                row.add_child(button('Next', () => this._action('review')));
+            if (item.kind === 'spelling')
+                row.add_child(button('Always ignore', () => this._action('never')));
             // Leaves distant dictionary guesses alone, so it needs at least two others.
             if (items.filter(other => other.sure).length > 1)
                 row.add_child(button('Apply all', () => this._action('apply_all')));
@@ -346,14 +365,10 @@ export default class Belleprose extends Extension {
                 this._close();
             }));
         }
-        // Closing sits apart at the end of the row, as an icon, so the row holds only actions.
-        row.add_child(new Clutter.Actor({x_expand: true}));
-        const close = new St.Button({icon_name: 'window-close-symbolic',
-            style_class: 'notification-button belleprose-close', accessible_name: 'Close',
-            can_focus: false, reactive: true});
-        close.connect('clicked', () => this._close());
-        row.add_child(close);
-        sheet.add_child(row);
+        if (row.get_n_children()) {
+            sheet.add_child(row);
+            sheet._buttons = row;
+        }
         return sheet;
     }
 

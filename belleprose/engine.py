@@ -213,6 +213,12 @@ def ignored_spans(text, words):
     return [m.span() for m in re.finditer(rf"(?<!\w)(?:{longest_first})(?!\w)", text, re.I)]
 
 
+def without(edits, text, offset, words):
+    """Drop the edits that change nothing but an always-ignored word."""
+    spans = [(start + offset, end + offset) for start, end in ignored_spans(text, words)]
+    return [e for e in edits if not any(a <= e.start and e.end <= b for a, b in spans)]
+
+
 def local(snapshot, settings, dictionaries):
     text = snapshot.text
     spans = ignored_spans(text, settings.custom_words)

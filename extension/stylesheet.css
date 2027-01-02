@@ -1,6 +1,9 @@
 /* The card uses the Shell's own popover and notification-button classes, so it follows the
    system style, light or dark, and the accent colour. These rules only arrange it. */
-.belleprose-sheet { padding: 12px 14px; spacing: 12px; }
+.belleprose-sheet { padding: 8px 14px 14px; spacing: 10px; }
+.belleprose-header { spacing: 2px; min-height: 28px; }
+.belleprose-icon { padding: 5px; border-radius: 999px; }
+.belleprose-icon StIcon { icon-size: 14px; }
 .belleprose-copy { spacing: 6px; }
 .belleprose-kind, .belleprose-count { font-size: 0.85em; }
 .belleprose-kind { font-weight: bold; }
@@ -15,8 +18,6 @@
 }
 .belleprose-option:hover { background-color: rgba(128,128,128,0.2); }
 .belleprose-buttons { spacing: 6px; }
-.belleprose-close { padding: 6px; border-radius: 12px; }
-.belleprose-close StIcon { icon-size: 16px; }
 .belleprose-accept, .belleprose-accept:hover, .belleprose-accept:active {
   background-color: -st-accent-color;
   color: -st-accent-fg-color;

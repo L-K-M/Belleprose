@@ -268,6 +268,7 @@ class Preferences(Adw.ApplicationWindow):
             for row in rows:
                 row.connect(signal, self.modified)
         self.connect("close-request", self.close_request)
+        self.connect("notify::is-active", self.sync_words)
         self.save_button.set_sensitive(importing or bool(error))
 
     def setup_dictionaries(self, selected_codes):
@@ -433,6 +434,20 @@ class Preferences(Adw.ApplicationWindow):
             self.exceptions.remove(name)
         self.modified()
         self.render_apps()
+
+    def sync_words(self, *_):
+        """Take over the words that “Always ignore” on the card added while this window was open."""
+        try:
+            current = config.load().custom_words
+        except ValueError:
+            return
+        known = {word.casefold() for word in (*self.saved.custom_words, *self.words)}
+        new = tuple(word for word in current if word.casefold() not in known)
+        if new:
+            # A word that is removed here afterwards must not come back.
+            self.saved = replace(self.saved, custom_words=(*self.saved.custom_words, *new))
+            self.words.update(new)
+            self.render_words()
 
     def render_words(self):
         for row in self.word_rows:
@@ -623,6 +638,8 @@ class Preferences(Adw.ApplicationWindow):
             self.ignore_word(self.word_entry.get_text(), True)
             if self.word_entry.get_text():
                 return
+        if save:
+            self.sync_words()
         try:
             prefs = self.values()
             if save and prefs.languages:

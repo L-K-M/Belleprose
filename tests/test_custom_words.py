@@ -37,6 +37,14 @@ class CustomWordsConfigTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
+    def test_ignore_word_keeps_the_other_settings(self):
+        config.save(Settings(enabled=True, languages=("de_DE",), custom_words=("Zebra",)))
+        self.assertEqual(config.ignore_word("apfel").custom_words, ("apfel", "Zebra"))
+        config.ignore_word("ZEBRA")  # already there in other capitals
+        self.assertEqual(
+            config.load(), Settings(enabled=True, languages=("de_DE",), custom_words=("apfel", "Zebra"))
+        )
+
     def test_roundtrip(self):
         prefs = replace(Settings(), custom_words=("Teh", "lkmc"))
         config.save(prefs)
