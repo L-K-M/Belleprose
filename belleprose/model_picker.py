@@ -11,6 +11,12 @@ from . import model
 from .keys import keyring
 
 
+def named_icon_button(icon_name, accessible_name, tooltip):
+    button = Gtk.Button(icon_name=icon_name, tooltip_text=tooltip)
+    button.update_property([Gtk.AccessibleProperty.LABEL], [accessible_name])
+    return button
+
+
 class ModelPicker(Gtk.MenuButton):
     def __init__(self, entry, credentials):
         super().__init__(
@@ -27,7 +33,7 @@ class ModelPicker(Gtk.MenuButton):
         self.search.connect("search-changed", self.filter_names)
         self.search.connect("activate", self.select_match)
         self.search.connect("stop-search", lambda *_: self.popdown())
-        self.refresh = Gtk.Button(icon_name="view-refresh-symbolic", tooltip_text="Reload models")
+        self.refresh = named_icon_button("view-refresh-symbolic", "Reload models", "Reload models")
         self.refresh.connect("clicked", self.load)
         bar = Gtk.Box(spacing=6)
         bar.append(self.search)

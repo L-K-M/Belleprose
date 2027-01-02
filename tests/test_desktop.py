@@ -75,6 +75,19 @@ class DesktopTests(unittest.TestCase):
 
         self.assertIsNone(desktop_info("ch.lkmc.Belleprose.Missing.desktop"))
 
+    def test_icon_controls_have_accessible_names(self):
+        from gi.repository import Gtk
+
+        from belleprose.model_picker import named_icon_button as model_icon_button
+        from belleprose.preferences import named_icon_button
+
+        for factory in (named_icon_button, model_icon_button):
+            with self.subTest(factory=factory.__module__), patch.object(Gtk, "Button") as button:
+                factory("list-remove-symbolic", "Stop ignoring Teh", "Stop ignoring Teh")
+                button.return_value.update_property.assert_called_once_with(
+                    [Gtk.AccessibleProperty.LABEL], ["Stop ignoring Teh"]
+                )
+
     def field(self, role=None, attributes=None, app="notes", pid=134):
         node = Mock()
         node.get_process_id.return_value = pid

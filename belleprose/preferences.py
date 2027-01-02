@@ -71,6 +71,17 @@ def action(title, callback, **kwargs):
     return row
 
 
+def named_icon_button(icon_name, accessible_name, tooltip):
+    button = Gtk.Button(
+        icon_name=icon_name,
+        tooltip_text=tooltip,
+        css_classes=["flat"],
+        valign=Gtk.Align.CENTER,
+    )
+    button.update_property([Gtk.AccessibleProperty.LABEL], [accessible_name])
+    return button
+
+
 def extension_status(enable=False):
     try:
 
@@ -149,6 +160,7 @@ class Preferences(Adw.ApplicationWindow):
         menu_button = Gtk.MenuButton(
             icon_name="open-menu-symbolic", tooltip_text="Main menu", primary=True, menu_model=menu
         )
+        menu_button.update_property([Gtk.AccessibleProperty.LABEL], ["Main menu"])
         bar.pack_end(menu_button)
         for name, callback in (("shortcuts", self.shortcuts), ("about", self.about)):
             entry = Gio.SimpleAction.new(name)
@@ -412,11 +424,10 @@ class Preferences(Adw.ApplicationWindow):
             row = Adw.ActionRow(title=info.get_display_name() if info else name, use_markup=False)
             if info:
                 row.set_subtitle(name)
-            button = Gtk.Button(
-                icon_name="list-remove-symbolic",
-                css_classes=["flat"],
-                tooltip_text="Stop excluding " + row.get_title(),
-                valign=Gtk.Align.CENTER,
+            button = named_icon_button(
+                "list-remove-symbolic",
+                "Stop excluding " + row.get_title(),
+                "Stop excluding " + row.get_title(),
             )
             button.connect("clicked", lambda _, app=name: self.exclude(app, False))
             row.add_suffix(button)
@@ -440,11 +451,8 @@ class Preferences(Adw.ApplicationWindow):
         self.word_rows.clear()
         for word in sorted(self.words, key=str.casefold):
             row = Adw.ActionRow(title=word, use_markup=False)
-            button = Gtk.Button(
-                icon_name="list-remove-symbolic",
-                css_classes=["flat"],
-                tooltip_text="Stop ignoring " + word,
-                valign=Gtk.Align.CENTER,
+            button = named_icon_button(
+                "list-remove-symbolic", "Stop ignoring " + word, "Stop ignoring " + word
             )
             button.connect("clicked", lambda _, w=word: self.ignore_word(w, False))
             row.add_suffix(button)
