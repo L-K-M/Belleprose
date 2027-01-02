@@ -206,11 +206,27 @@ def shifted(positions, applied):
 
 
 def ignored_spans(text, words):
-    """Where the always-ignored words and phrases stand in the text, whatever their case."""
+    """Where ignored words stand in the original text, using full Unicode case folding."""
     if not words:
         return []
-    longest_first = "|".join(re.escape(word) for word in sorted(words, key=len, reverse=True))
-    return [m.span() for m in re.finditer(rf"(?<!\w)(?:{longest_first})(?!\w)", text, re.I)]
+    folded_words = sorted((word.casefold() for word in words), key=len, reverse=True)
+    folded_words = [word for word in folded_words if word]
+    if not folded_words:
+        return []
+    parts, origins = [], []
+    for index, character in enumerate(text):
+        folded = character.casefold()
+        parts.append(folded)
+        origins.extend([index] * len(folded))
+    folded_text = "".join(parts)
+    if not folded_text:
+        return []
+    longest_first = "|".join(re.escape(word) for word in folded_words)
+    spans = []
+    for match in re.finditer(rf"(?<!\w)(?:{longest_first})(?!\w)", folded_text):
+        # Case folding can change length (ß → ss); map both edges back to codepoint offsets.
+        spans.append((origins[match.start()], origins[match.end() - 1] + 1))
+    return spans
 
 
 def local(snapshot, settings, dictionaries):
