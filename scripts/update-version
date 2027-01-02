@@ -9,6 +9,7 @@ from pathlib import Path
 version = sys.argv[1]
 spec = Path("data/belleprose.spec")
 xml = Path("data/ch.lkmc.Belleprose.metainfo.xml")
+metadata = Path("extension/metadata.json")
 text = spec.read_text()
 old = re.search(r"^Version: (\S+)$", text, re.M)[1]
 if not re.fullmatch(r"\d+\.\d+\.\d+", version):
@@ -17,6 +18,18 @@ if version == old:
     sys.exit(0)
 if tuple(map(int, version.split("."))) <= tuple(map(int, old.split("."))):
     raise SystemExit("Choose a higher version for the update channel.")
+major, minor, patch = map(int, version.split("."))
+if minor > 999 or patch > 999:
+    raise SystemExit("Keep the minor and patch version below 1000 for the Shell extension.")
+# GNOME Extensions compares one integer, not SemVer. Reserve three decimal
+# digits for each of minor and patch so 0.1.10 upgrades from 0.1.9.
+extension_version = major * 1_000_000 + minor * 1_000 + patch
+metadata_text = metadata.read_text()
+metadata_text, replacements = re.subn(
+    r'("version"\s*:\s*)\d+', rf"\g<1>{extension_version}", metadata_text, count=1
+)
+if replacements != 1:
+    raise SystemExit("Missing integer version in extension/metadata.json.")
 today = datetime.datetime.now(datetime.timezone.utc).date()
 release = f'    <release version="{version}" date="{today}"/>'
 metadata = xml.read_text().replace("<releases>", f"<releases>\n{release}", 1)
@@ -25,3 +38,4 @@ if release not in metadata:
 text = text.replace(f"Version: {old}\n", f"Version: {version}\n", 1)
 spec.write_text(text)
 xml.write_text(metadata)
+Path("extension/metadata.json").write_text(metadata_text)
