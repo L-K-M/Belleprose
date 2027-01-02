@@ -254,6 +254,37 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual([e.replacement for e in daemon.edits], ["the"])
         daemon.publish.assert_called_once_with("The model did not answer for 25 seconds.", True)
 
+    def test_model_check_skips_always_ignored_words_and_phrases(self):
+        daemon = self.session("i Kubernetes and foo bar.")
+        daemon.settings = Settings(
+            enabled=True, custom_words=("Kubernetes", "foo bar")
+        )
+        future = Future()
+        future.set_result(
+            [
+                Edit(0, 1, "I", "Capitalise the pronoun.", "model"),
+                Edit(2, 12, "kubernetes", "Wrong word.", "model"),
+                Edit(17, 24, "FUBAR", "Wrong phrase.", "model"),
+            ]
+        )
+        daemon.futures["model"] = future
+        daemon.complete(1, "model", future, True)
+        self.assertEqual(
+            [(e.start, e.end, e.replacement) for e in daemon.edits],
+            [(0, 1, "I")],
+        )
+        daemon.publish.assert_called_once_with("", True)
+
+    def test_model_rewrite_is_not_dropped_by_ignored_words(self):
+        daemon = self.session("i Kubernetes")
+        daemon.settings = Settings(enabled=True, custom_words=("Kubernetes",))
+        rewrite = Edit(0, 12, "I use Kubernetes.", "", "rewrite")
+        future = Future()
+        future.set_result([rewrite])
+        daemon.futures["model"] = future
+        daemon.complete(1, "model", future, True)
+        self.assertEqual(daemon.edits, [rewrite])
+
     def test_model_check_leaves_the_edits_and_the_revision_alone(self):
         daemon = self.session()
         daemon.check = Mock()

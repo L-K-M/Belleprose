@@ -307,6 +307,20 @@ class Service:
                 error = str(exc) if type(exc) is ValueError else "Couldn’t check this text. Try again."
                 self.publish(error, manual)
             return
+        if name == "model":
+            offset = self.snapshot.offset
+            ignored = [
+                (start + offset, end + offset)
+                for start, end in engine.ignored_spans(
+                    self.snapshot.text, self.settings.custom_words
+                )
+            ]
+            edits = [
+                e
+                for e in edits
+                if e.kind == "rewrite"
+                or not any(start < e.end and e.start < end for start, end in ignored)
+            ]
         if manual:
             # What the model found leads. Offline suggestions follow where they do not overlap.
             others = [
