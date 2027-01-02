@@ -6,22 +6,43 @@ import re
 import sys
 from pathlib import Path
 
+if len(sys.argv) != 2:
+    raise SystemExit("Usage: scripts/update-version VERSION")
+
 version = sys.argv[1]
 spec = Path("data/belleprose.spec")
 xml = Path("data/ch.lkmc.Belleprose.metainfo.xml")
+extension = Path("extension/metadata.json")
 text = spec.read_text()
 old = re.search(r"^Version: (\S+)$", text, re.M)[1]
 if not re.fullmatch(r"\d+\.\d+\.\d+", version):
     raise SystemExit("Use a three-part version such as 1.0.0.")
+parts = tuple(map(int, version.split(".")))
+if parts[1] > 999 or parts[2] > 999:
+    raise SystemExit("Keep the minor and patch version below 1000.")
+extension_version = parts[0] * 1_000_000 + parts[1] * 1_000 + parts[2]
+if extension_version > 2_147_483_647:
+    raise SystemExit("This version is too large for GNOME extension versioning.")
+old_parts = tuple(map(int, old.split(".")))
+if parts < old_parts or (parts == old_parts and version != old):
+    raise SystemExit("Choose a higher version for the update channel.")
+
+metadata = extension.read_text()
+updated, count = re.subn(
+    r'("version"\s*:\s*)\d+', rf"\g<1>{extension_version}", metadata, count=1
+)
+if count != 1:
+    raise SystemExit("Missing version in extension/metadata.json.")
+if updated != metadata:
+    extension.write_text(updated)
+
 if version == old:
     sys.exit(0)
-if tuple(map(int, version.split("."))) <= tuple(map(int, old.split("."))):
-    raise SystemExit("Choose a higher version for the update channel.")
 today = datetime.datetime.now(datetime.timezone.utc).date()
 release = f'    <release version="{version}" date="{today}"/>'
-metadata = xml.read_text().replace("<releases>", f"<releases>\n{release}", 1)
-if release not in metadata:
+appstream = xml.read_text().replace("<releases>", f"<releases>\n{release}", 1)
+if release not in appstream:
     raise SystemExit("Missing AppStream releases element.")
 text = text.replace(f"Version: {old}\n", f"Version: {version}\n", 1)
 spec.write_text(text)
-xml.write_text(metadata)
+xml.write_text(appstream)
