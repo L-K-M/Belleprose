@@ -482,22 +482,56 @@ class Preferences(Adw.ApplicationWindow):
         box.append(search)
         apps = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"])
         scroll = Gtk.ScrolledWindow(vexpand=True, child=apps, hscrollbar_policy=Gtk.PolicyType.NEVER)
-        box.append(scroll)
-        for info in sorted(Gio.AppInfo.get_all(), key=lambda i: i.get_display_name().casefold()):
-            name = info.get_id()
-            if not name or not info.should_show() or name in self.exceptions:
-                continue
-            row = Adw.ActionRow(
-                title=info.get_display_name(), subtitle=name, activatable=True, use_markup=False
-            )
-            if info.get_icon():
-                row.add_prefix(Gtk.Image(gicon=info.get_icon(), pixel_size=28))
-            row.connect("activated", lambda _, item=name: self.exclude(item, True))
-            apps.append(row)
+        stack = Gtk.Stack(vexpand=True, hhomogeneous=True)
+        stack.add_named(scroll, "apps")
+        stack.add_named(
+            Adw.StatusPage(
+                title="Loading apps",
+                description="Installed applications are being added.",
+                child=Gtk.Spinner(spinning=True),
+            ),
+            "loading",
+        )
+        stack.add_named(
+            Adw.StatusPage(
+                icon_name="system-search-symbolic",
+                title="No installed apps match",
+                description="Use the exact name below or try another search.",
+            ),
+            "empty",
+        )
+        box.append(stack)
+        infos = sorted(
+            (
+                info
+                for info in Gio.AppInfo.get_all()
+                if info.get_id() and info.should_show() and info.get_id() not in self.exceptions
+            ),
+            key=lambda info: info.get_display_name().casefold(),
+        )
+        searchable = {}
+        next_row = 0
+
+        def append_rows(limit=32):
+            nonlocal next_row
+            for info in infos[next_row : next_row + limit]:
+                name = info.get_id()
+                row = Adw.ActionRow(
+                    title=info.get_display_name(),
+                    subtitle=name,
+                    activatable=True,
+                    use_markup=False,
+                )
+                if info.get_icon():
+                    row.add_prefix(Gtk.Image(gicon=info.get_icon(), pixel_size=28))
+                row.connect("activated", lambda _, item=name: self.exclude(item, True))
+                searchable[row] = (row.get_title() + " " + name).casefold()
+                apps.append(row)
+            next_row += limit
+
+        append_rows()
         apps.set_filter_func(
-            lambda row: (
-                search.get_text().casefold() in (row.get_title() + " " + row.get_subtitle()).casefold()
-            )
+            lambda row: search.get_text().strip().casefold() in searchable[row]
         )
         exact = Gtk.Button(label="Exclude this exact name", sensitive=False)
         exact.connect("clicked", lambda *_: self.exclude(search.get_text(), True))
@@ -506,13 +540,28 @@ class Preferences(Adw.ApplicationWindow):
         def filter_apps(*_):
             apps.invalidate_filter()
             name = search.get_text().strip()
+            query = name.casefold()
+            visible = any(query in text for text in searchable.values())
+            stack.set_visible_child_name(
+                "apps" if visible else ("loading" if next_row < len(infos) else "empty")
+            )
             # The button names what it will do, once there is something to exclude.
             exact.set_label(f"Exclude “{name}”" if name else "Exclude this exact name")
             exact.set_sensitive(bool(name))
 
+        def add_more():
+            if apps.get_root() is None:
+                return GLib.SOURCE_REMOVE
+            append_rows()
+            filter_apps()
+            return GLib.SOURCE_CONTINUE if next_row < len(infos) else GLib.SOURCE_REMOVE
+
         search.connect("search-changed", filter_apps)
         self.show_dialog("Exclude an app", box)
+        filter_apps()
         search.grab_focus()
+        if next_row < len(infos):
+            GLib.idle_add(add_more)
 
     def provider_changed(self, *_):
         provider = selected(self.provider, PROVIDERS)
