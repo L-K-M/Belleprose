@@ -6,6 +6,7 @@ from concurrent.futures import Future
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from belleprose import config
 from belleprose.config import Settings
 from belleprose.engine import Snapshot
 from belleprose.types import Edit
@@ -288,10 +289,42 @@ class DesktopTests(unittest.TestCase):
 
     def test_a_manual_check_leaves_no_automatic_one_behind(self):
         daemon = self.session()
+        daemon.settings = Settings(
+            enabled=True, provider="ollama", url=config.PROVIDERS["ollama"][1], model="test"
+        )
         daemon.ask, daemon.changed = Mock(), True
         daemon.check("check")
         self.assertFalse(daemon.changed)
         daemon.ask.assert_called_once_with("check")
+
+    def test_manual_check_with_provider_off_runs_locally(self):
+        daemon = self.session("I has teh pen.")
+        daemon.ask = Mock()
+        daemon.check("check")
+        daemon.ask.assert_not_called()
+        name, job, manual = daemon.submit.call_args.args
+        self.assertEqual((name, manual), ("local", True))
+        self.assertEqual([edit.replacement for edit in job()], ["I have", "the"])
+        daemon.publish.assert_called_once_with("Checking…", True)
+
+    def test_manual_local_result_clears_progress(self):
+        daemon = self.session("I has teh pen.")
+        daemon.message, daemon.opened = "Checking…", True
+        future = Future()
+        future.set_result([Edit(0, 5, "I have", "Agreement.", "grammar")])
+        daemon.futures["local"] = future
+        daemon.complete(1, "local", future, True)
+        self.assertEqual([edit.replacement for edit in daemon.edits], ["I have"])
+        daemon.publish.assert_called_once_with("", True)
+
+    def test_manual_local_check_reports_a_clean_field(self):
+        daemon = self.session("A clean field.")
+        future = Future()
+        future.set_result([])
+        daemon.futures["local"] = future
+        daemon.complete(1, "local", future, True)
+        self.assertEqual(daemon.edits, [])
+        daemon.publish.assert_called_once_with("No changes suggested.", True)
 
     def test_local_results_leave_the_progress_message_alone(self):
         daemon = self.session()

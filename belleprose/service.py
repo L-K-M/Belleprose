@@ -232,7 +232,13 @@ class Service:
         if manual:
             self.keep = []
             self.changed = False  # this check covers the last typing, so no automatic one follows
-            self.ask(manual)
+            if settings.provider == "off":
+                self.publish("Checking…", True)
+                self.submit(
+                    "local", lambda: engine.local(snapshot, settings, dictionaries(settings.languages)), True
+                )
+            else:
+                self.ask(manual)
             return
         if not snapshot.text.strip():
             return
@@ -324,7 +330,7 @@ class Service:
             self.edits = sorted(self.edits, key=lambda e: abs(e.end - self.snapshot.caret))[:8]
         self.edits = self.edits[:8]
         self.remember()
-        if name == "local":
+        if name == "local" and not manual:
             self.publish(self.message, self.opened)  # a model check may still show its progress
         else:
             self.publish("No changes suggested." if manual and not edits else "", manual)

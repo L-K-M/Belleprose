@@ -383,7 +383,7 @@ class Preferences(Adw.ApplicationWindow):
             ("Review or show next", "P"),
             ("Apply suggestion", "Return"),
             ("Ignore suggestion", "I"),
-            ("Check with model", "C"),
+            ("Check text", "C"),
             ("Rewrite", "R"),
             ("Pause or resume", "B"),
         ):
