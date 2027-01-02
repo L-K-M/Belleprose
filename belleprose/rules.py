@@ -267,6 +267,22 @@ def _pronoun_i(m: re.Match) -> str | tuple[str, str] | None:
     return m[1] + m[2] + _case_like(m[3], expected), reason
 
 
+_THIRD_PERSON_HELPERS = {
+    "do", "does", "did", "let", "make", "can", "could", "will", "would",
+    "shall", "should", "may", "might", "must", "and", "or", "nor",
+}
+
+
+def _third_person(m: re.Match) -> str | None:
+    """Third-person agreement, except after a helper or in a compound subject."""
+    before = m.string[: m.start()]
+    previous = re.search(r"([\w'-]+)[ \t]+$", before)
+    if previous and previous[1].casefold() in _THIRD_PERSON_HELPERS:
+        return None
+    expected = "has" if m[3].lower() == "have" else "is"
+    return m[1] + m[2] + _case_like(m[3], expected)
+
+
 # Words that start with the sound "you" take "a": a unicycle, a user, a utopia, a uranium mine.
 # "un-" before an i ("unironic", "unissued") and "us", "usher", "utter", "utmost" start with "uh".
 _YOU_SOUND = re.compile(
@@ -279,6 +295,10 @@ _YOU_SOUND = re.compile(
 def _article(m: re.Match) -> str | None:
     word = m[3]
     low = word.lower()
+    # A capital A after another word is normally a label ("Plan A is"), not an
+    # article. At a sentence start, "A apple" is still a genuine article error.
+    if m[1] == "A" and re.search(r"[A-Za-z][A-Za-z'-]*[ \t]+$", m.string[: m.start()]):
+        return None
     if (
         any(c.isdigit() for c in word)
         or (word.isupper() and len(word) > 1)
@@ -362,12 +382,12 @@ _RULES = (
     ),
     _r(
         r"\b(he|she|it)(\s+)(have)\b",
-        lambda m: m[1] + m[2] + _case_like(m[3], "has"),
+        _third_person,
         "Use 'has' with a singular third-person subject.",
     ),
     _r(
         r"\b(he|she|it)(\s+)(are)\b",
-        lambda m: m[1] + m[2] + _case_like(m[3], "is"),
+        _third_person,
         "Use 'is' with a singular third-person subject.",
     ),
     # Repeated words, including across arbitrary whitespace.
