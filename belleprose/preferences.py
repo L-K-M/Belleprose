@@ -117,6 +117,43 @@ def extension_status(enable=False):
         return "Open Belleprose in a GNOME desktop session to enable the extension."
 
 
+def save_preferences(prefs, saved, key="", forget=False):
+    """Save settings and credentials without orphaning a key or losing the old one."""
+    if forget:
+        config.save(prefs)
+        try:
+            keyring(saved, "clear")
+        except Exception:
+            try:
+                config.save(saved)
+            except Exception:
+                pass
+            raise
+        return
+    if not key:
+        config.save(prefs)
+        return
+    old_key = None
+    same = saved.provider == prefs.provider and saved.url == prefs.url and saved.use_key
+    if same:
+        try:
+            old_key = keyring(saved)
+        except ValueError:
+            pass  # the old entry is already missing; replacing it needs no backup
+    keyring(prefs, "store", key)
+    try:
+        config.save(prefs)
+    except Exception:
+        try:
+            if old_key is not None:
+                keyring(prefs, "store", old_key)
+            else:
+                keyring(prefs, "clear")
+        except Exception:
+            pass
+        raise
+
+
 class Preferences(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Belleprose", default_width=568, default_height=680)
@@ -654,11 +691,7 @@ class Preferences(Adw.ApplicationWindow):
             problem, notice = "", ""
             try:
                 if save:
-                    if key:
-                        keyring(prefs, "store", key)
-                    if forget:
-                        keyring(self.saved, "clear")
-                    config.save(prefs)
+                    save_preferences(prefs, self.saved, key, forget)
                     if prefs.enabled:
                         notice = extension_status(True)
                 else:

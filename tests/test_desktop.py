@@ -3,6 +3,7 @@
 import threading
 import unittest
 from concurrent.futures import Future
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -69,6 +70,132 @@ class DesktopTests(unittest.TestCase):
             self.assertTrue(prefs.use_key)
             self.assertFalse(prefs.legacy_key)
             self.assertEqual(key, "new-key")
+
+    def test_failed_settings_save_removes_a_new_key(self):
+        from belleprose import preferences
+
+        saved = Settings(provider="off")
+        prefs = Settings(
+            enabled=True,
+            provider="custom",
+            url="https://example.org/chat",
+            model="test",
+            use_key=True,
+        )
+        with (
+            patch.object(preferences, "keyring") as keyring,
+            patch.object(preferences.config, "save", side_effect=OSError("disk full")),
+        ):
+            with self.assertRaises(OSError):
+                preferences.save_preferences(prefs, saved, "new-key")
+        self.assertEqual(
+            [(call.args[1], call.args[2] if len(call.args) > 2 else None) for call in keyring.call_args_list],
+            [("store", "new-key"), ("clear", None)],
+        )
+
+    def test_failed_settings_save_restores_a_replaced_key(self):
+        from belleprose import preferences
+
+        saved = Settings(
+            provider="custom",
+            url="https://example.org/chat",
+            model="old",
+            use_key=True,
+        )
+        prefs = replace(saved, model="new")
+        calls = []
+
+        def keyring(_settings, operation="lookup", value=None):
+            calls.append((operation, value))
+            return "old-key" if operation == "lookup" else ""
+
+        with (
+            patch.object(preferences, "keyring", side_effect=keyring),
+            patch.object(preferences.config, "save", side_effect=OSError("disk full")),
+        ):
+            with self.assertRaises(OSError):
+                preferences.save_preferences(prefs, saved, "new-key")
+        self.assertEqual(calls, [("lookup", None), ("store", "new-key"), ("store", "old-key")])
+
+    def test_keyring_failure_does_not_write_settings(self):
+        from belleprose import preferences
+
+        saved = Settings(provider="off")
+        prefs = Settings(
+            enabled=True,
+            provider="custom",
+            url="https://example.org/chat",
+            model="test",
+            use_key=True,
+        )
+        with (
+            patch.object(preferences, "keyring", side_effect=ValueError("locked")),
+            patch.object(preferences.config, "save") as save,
+        ):
+            with self.assertRaisesRegex(ValueError, "locked"):
+                preferences.save_preferences(prefs, saved, "new-key")
+        save.assert_not_called()
+
+    def test_forgetting_a_key_saves_settings_before_clearing_it(self):
+        from belleprose import preferences
+
+        saved = Settings(
+            provider="custom",
+            url="https://example.org/chat",
+            model="test",
+            use_key=True,
+        )
+        prefs = Settings(provider="off")
+        events = []
+        with (
+            patch.object(
+                preferences, "keyring", side_effect=lambda *a: events.append(("keyring", a[1]))
+            ),
+            patch.object(
+                preferences.config,
+                "save",
+                side_effect=lambda value: events.append(("save", value)),
+            ),
+        ):
+            preferences.save_preferences(prefs, saved, forget=True)
+        self.assertEqual(events, [("save", prefs), ("keyring", "clear")])
+
+    def test_failed_forget_save_keeps_the_old_key(self):
+        from belleprose import preferences
+
+        saved = Settings(
+            provider="custom",
+            url="https://example.org/chat",
+            model="test",
+            use_key=True,
+        )
+        with (
+            patch.object(preferences, "keyring") as keyring,
+            patch.object(preferences.config, "save", side_effect=OSError("disk full")),
+        ):
+            with self.assertRaises(OSError):
+                preferences.save_preferences(Settings(provider="off"), saved, forget=True)
+        keyring.assert_not_called()
+
+    def test_failed_key_clear_restores_saved_settings(self):
+        from belleprose import preferences
+
+        saved = Settings(
+            provider="custom",
+            url="https://example.org/chat",
+            model="test",
+            use_key=True,
+        )
+        prefs = Settings(provider="off")
+        with (
+            patch.object(
+                preferences, "keyring", side_effect=ValueError("Check the login keyring")
+            ),
+            patch.object(preferences.config, "save") as save,
+        ):
+            with self.assertRaisesRegex(ValueError, "Check the login keyring"):
+                preferences.save_preferences(prefs, saved, forget=True)
+        self.assertEqual([call.args[0] for call in save.call_args_list], [prefs, saved])
 
     def test_missing_excluded_launcher_has_no_display_info(self):
         from belleprose.preferences import desktop_info
