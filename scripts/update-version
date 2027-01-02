@@ -2,6 +2,7 @@
 """Synchronise package metadata during an lkm-release version bump."""
 
 import datetime
+import json
 import re
 import sys
 from pathlib import Path
@@ -9,13 +10,21 @@ from pathlib import Path
 version = sys.argv[1]
 spec = Path("data/belleprose.spec")
 xml = Path("data/ch.lkmc.Belleprose.metainfo.xml")
+extension = Path("extension/metadata.json")
 text = spec.read_text()
 old = re.search(r"^Version: (\S+)$", text, re.M)[1]
 if not re.fullmatch(r"\d+\.\d+\.\d+", version):
     raise SystemExit("Use a three-part version such as 1.0.0.")
+major, minor, patch = map(int, version.split("."))
+if minor >= 1000 or patch >= 1000:
+    raise SystemExit("Use minor and patch numbers below 1000.")
+extension_version = major * 1_000_000 + minor * 1_000 + patch
+extension_data = json.loads(extension.read_text())
+extension_data["version"] = extension_version
 if version == old:
+    extension.write_text(json.dumps(extension_data, indent=2) + "\n")
     sys.exit(0)
-if tuple(map(int, version.split("."))) <= tuple(map(int, old.split("."))):
+if (major, minor, patch) <= tuple(map(int, old.split("."))):
     raise SystemExit("Choose a higher version for the update channel.")
 today = datetime.datetime.now(datetime.timezone.utc).date()
 release = f'    <release version="{version}" date="{today}"/>'
@@ -25,3 +34,4 @@ if release not in metadata:
 text = text.replace(f"Version: {old}\n", f"Version: {version}\n", 1)
 spec.write_text(text)
 xml.write_text(metadata)
+extension.write_text(json.dumps(extension_data, indent=2) + "\n")
