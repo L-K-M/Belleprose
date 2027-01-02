@@ -276,9 +276,17 @@ _YOU_SOUND = re.compile(
 )
 
 
+# No noun phrase starts with these, so the "a" before them is a letter: "a and b", "a is 3".
+_AFTER_A_LETTER = {"and", "or", "is", "isn't", "are", "aren't", "of", "on", "as", "at", "if", "into", "onto", "equals"}
+
+
 def _article(m: re.Match) -> str | None:
     word = m[3]
     low = word.lower()
+    if low in _AFTER_A_LETTER:
+        return None
+    if m[1] == "A" and re.search(r"\w[ \t]+$", m.string[: m.start()]):
+        return None  # a name within a sentence: "give Plan A another look"
     if (
         any(c.isdigit() for c in word)
         or (word.isupper() and len(word) > 1)
@@ -330,6 +338,15 @@ def _participle(m: re.Match) -> str | None:
     return _case_like(m[3], _PARTICIPLE[m[3].lower()])
 
 
+def _space_before(m: re.Match, known_elsewhere=None) -> str | None:
+    """Remove the space before a mark, except where French wants one: "Bonjour !"."""
+    if known_elsewhere and m[1] in ";:!?":
+        before = re.search(r"[^\W\d_]+$", m.string[: m.start()])
+        if before and known_elsewhere([before[0]]):
+            return None
+    return m[1]
+
+
 def _typo(fix: str):
     def replace(m: re.Match) -> str | None:
         # A capitalised misspelling beside another capitalised word is usually a name: "Teh Tarik".
@@ -379,7 +396,7 @@ _RULES = (
         "Use the article that matches the following sound.",
     ),
     # Common misused phrases.
-    _r(r"\b(could|should|would|must|might)(\s+)(of)\b", "have", "Use 'have' after a modal verb.", 3),
+    _r(r"\b(could|should|would|must|might)(\s+)(of)\b(?!\s+(?:course|necessity|late|all)\b)", "have", "Use 'have' after a modal verb.", 3),
     _r(
         r"\b(have|has|had|having)(\s+)(" + _PARTICIPLE_RE + r")\b",
         _participle,
@@ -395,9 +412,14 @@ _RULES = (
     ),
     _r(r"\bbetween you and I\b", "between you and me", "Use the object pronoun 'me' after 'between'."),
     # Spacing around punctuation.
-    _r(r"(?<!\d)[ \t]+([,;:!?])", lambda m: m[1], "Remove the space before punctuation."),
-    # A period that starts a word (".bashrc", ".flatpak") is not punctuation.
-    _r(r"(?<!\d)[ \t]+\.(?!\w)", ".", "Remove the space before punctuation."),
+    # Only where the mark ends something: not in smileys (":)", ";-)"), shortcodes (":tada:") or code ("!=").
+    _r(
+        r"(?<!\d)[ \t]+([,;:!?])(?=\s|$|(?<![:;])[!?]*[\"'”’)\]!?](?:\W|$))",
+        _space_before,
+        "Remove the space before punctuation.",
+    ),
+    # A period that starts a word (".bashrc", ".flatpak") or an ellipsis is not punctuation.
+    _r(r"(?<![\d.])[ \t]+\.(?![\w./])", ".", "Remove the space before punctuation."),
     # Unambiguous contractions.
     _r(
         _CONTRACTION_RE.pattern,
@@ -424,7 +446,10 @@ def check(text: str, known_elsewhere=None) -> list[Edit]:
     found: list[Edit] = []
     for pattern, repl, reason, group, kind in _RULES:
         for m in pattern.finditer(text):
-            value = repl(m) if callable(repl) else _case_like(m.group(group), repl)
+            if repl is _space_before:
+                value = repl(m, known_elsewhere)
+            else:
+                value = repl(m) if callable(repl) else _case_like(m.group(group), repl)
             if isinstance(value, tuple):
                 value, reason = value  # a rule may pick the reason that fits the match
             start, end = m.span(group)

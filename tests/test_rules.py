@@ -69,6 +69,32 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(corrected("end ."), "end.")
         self.assertEqual(corrected("a  ; b"), "a; b")
 
+        self.assertEqual(corrected("Really ?!"), "Really?!")
+        self.assertEqual(corrected("He left (at last !)."), "He left (at last!).")
+
+    def test_marks_that_start_something_keep_their_space(self):
+        for text in (
+            "hello :) there",
+            "I like it ;-) really",
+            "no :D ok :P",
+            "so sad :( today",
+            "Great work :tada:",
+            "if a != b then stop",
+            "Wait ... what",
+            "cd .. && ./run",
+            "Run ../build first",
+            "Mark it !important here",
+        ):
+            self.assertEqual(check(text), [], text)
+
+    def test_french_spacing_with_a_french_dictionary(self):
+        def french(words):
+            return all(word.lower() in {"bonjour", "ça", "va"} for word in words)
+
+        self.assertEqual(check("Bonjour ! Ça va ?", french), [])
+        self.assertEqual([e.replacement for e in check("Hello !", french)], ["!"])
+        self.assertEqual([e.replacement for e in check("Bonjour , Anne", french)], [","])
+
     def test_numbers_around_period_untouched(self):
         self.assertEqual(check("the value is 3 . 14 today"), [])
 
@@ -100,6 +126,18 @@ class RuleTests(unittest.TestCase):
             "an E type",
         ):
             self.assertEqual(check(text), [], text)
+
+    def test_the_letter_a_is_not_an_article(self):
+        for text in (
+            "Plan A is good.",
+            "Vitamin A is important.",
+            "Give Plan A another look.",
+            "This is vitamin a and b.",
+            "Option a is fine.",
+            "A is for apple.",
+        ):
+            self.assertEqual(check(text), [], text)
+        self.assertEqual(corrected("It rained. A apple fell."), "It rained. An apple fell.")
 
     def test_labels_named_i_are_untouched(self):
         for text in (
@@ -256,6 +294,8 @@ class RuleTests(unittest.TestCase):
 
     def test_misused_phrases(self):
         self.assertEqual(corrected("could of gone"), "could have gone")
+        for text in ("I must of course go.", "We could, or would of necessity, wait."):
+            self.assertEqual(check(text), [], text)
         self.assertEqual(corrected("alot of work"), "a lot of work")
         self.assertEqual(corrected("irregardless"), "regardless")
         self.assertEqual(corrected("I have went home"), "I have gone home")
