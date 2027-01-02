@@ -135,7 +135,11 @@ def send(url, path, headers, body=None, cancelled=lambda: False):
             conn.request("GET", path, headers=headers)
         else:
             conn.request("POST", path, json.dumps(body).encode(), headers)
+        if cancelled():
+            return None
         response = conn.getresponse()
+        if cancelled():
+            return None
         if response.status != 200:
             if discovery:
                 raise ValueError(
@@ -145,16 +149,22 @@ def send(url, path, headers, body=None, cancelled=lambda: False):
                 f"Provider returned HTTP {response.status}. Check the model, API key and quota."
             )
         raw = response.read(limit + 1)
+        if cancelled():
+            return None
         if len(raw) > limit:
             raise ValueError(INVALID_CATALOG if discovery else INVALID)
         try:
             data = json.loads(raw)
             if not isinstance(data, dict):
                 raise ValueError
+            if cancelled():
+                return None
             return data
         except (ValueError, RecursionError):
             raise ValueError(INVALID_CATALOG if discovery else INVALID) from None
     except TimeoutError:
+        if cancelled():
+            return None
         # A local model on a small machine is up and reachable, just slow.
         if discovery:
             raise ValueError("The provider did not answer for 10 seconds. Check the API address.") from None
@@ -162,6 +172,8 @@ def send(url, path, headers, body=None, cancelled=lambda: False):
             "The model did not answer for 25 seconds. Try a shorter selection or a smaller model."
         ) from None
     except (OSError, http.client.HTTPException):
+        if cancelled():
+            return None
         raise ValueError("Couldn’t reach the provider. Check the server and API address.") from None
     finally:
         conn.close()
