@@ -75,6 +75,35 @@ class DesktopTests(unittest.TestCase):
 
         self.assertIsNone(desktop_info("ch.lkmc.Belleprose.Missing.desktop"))
 
+    def test_app_picker_metadata_is_filtered_sorted_and_matched(self):
+        from belleprose import preferences
+
+        class App:
+            def __init__(self, name, title, visible=True):
+                self.name, self.title, self.visible = name, title, visible
+
+            def get_id(self):
+                return self.name
+
+            def get_display_name(self):
+                return self.title
+
+            def should_show(self):
+                return self.visible
+
+        infos = [
+            App("zeta.desktop", "Zeta"),
+            App("hidden.desktop", "Hidden", False),
+            App("skip.desktop", "Already excluded"),
+            App(None, "No ID"),
+            App("alpha.desktop", "Alpha"),
+        ]
+        with patch.object(preferences.Gio.AppInfo, "get_all", return_value=infos):
+            chosen = preferences.visible_apps({"skip.desktop"})
+        self.assertEqual([item.get_id() for item in chosen], ["alpha.desktop", "zeta.desktop"])
+        self.assertTrue(preferences.app_matches("Firefox", "org.mozilla.firefox", "  FIRE "))
+        self.assertFalse(preferences.app_matches("Calculator", "org.gnome.Calculator", "fire fox"))
+
     def field(self, role=None, attributes=None, app="notes", pid=134):
         node = Mock()
         node.get_process_id.return_value = pid
