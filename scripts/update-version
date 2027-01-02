@@ -22,6 +22,17 @@ release = f'    <release version="{version}" date="{today}"/>'
 metadata = xml.read_text().replace("<releases>", f"<releases>\n{release}", 1)
 if release not in metadata:
     raise SystemExit("Missing AppStream releases element.")
+extension = Path("extension/metadata.json")
+shell_metadata = extension.read_text()
+shell_version = re.search(r'^(\s*"version": )(\d+)(,?)$', shell_metadata, re.M)
+if not shell_version:
+    raise SystemExit("Missing Shell extension version.")
+shell_metadata = shell_metadata.replace(
+    shell_version[0],
+    f"{shell_version[1]}{int(shell_version[2]) + 1}{shell_version[3]}",
+    1,
+)
 text = text.replace(f"Version: {old}\n", f"Version: {version}\n", 1)
 spec.write_text(text)
 xml.write_text(metadata)
+extension.write_text(shell_metadata)
