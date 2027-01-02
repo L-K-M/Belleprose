@@ -4,6 +4,7 @@ import re
 import time
 import unicodedata
 from dataclasses import dataclass, replace
+from functools import lru_cache
 
 from . import rules
 from .model import LIMIT
@@ -163,16 +164,23 @@ def ranked(word, choices, known, limit=5):
     return (close[:limit], True) if close else ([choice for _, choice in scored[:1]], False)
 
 
-def suggestions(word, dictionaries):
-    """Up to five replacements for a misspelled word, best first, and whether they are close to it."""
+@lru_cache(maxsize=2048)
+def _cached_suggestions(word, dictionaries):
     if any(dictionary.check(word) for dictionary in dictionaries):
-        return [], True
+        return (), True
     choices = [choice for dictionary in dictionaries for choice in dictionary.suggest(word)]
 
     def known(part):
         return any(dictionary.check(part) for dictionary in dictionaries)
 
-    return ranked(word, choices, known)
+    options, close = ranked(word, choices, known)
+    return tuple(options), close
+
+
+def suggestions(word, dictionaries):
+    """Up to five replacements for a misspelled word, best first, and whether they are close to it."""
+    options, close = _cached_suggestions(word, dictionaries)
+    return list(options), close
 
 
 def remaining(edits, index, original, applied=None):
