@@ -1,5 +1,6 @@
 import unittest
 from dataclasses import replace
+from unittest.mock import patch
 
 from belleprose import engine
 from belleprose.config import Settings
@@ -153,7 +154,7 @@ class EngineTests(unittest.TestCase):
         for edits, message in (
             ([CHANGE, Edit(53, 60, "x", "Overlap.", "grammar")], "overlap"),
             ([CHANGE, Edit(10, 14, "x", "Outside.", "grammar")], "changed"),
-            ([CHANGE, Edit(66, 69, "", "Empty.", "grammar")], "changed"),
+            ([CHANGE, Edit(66, 69, None, "Missing.", "grammar")], "changed"),
         ):
             field = FakeField()
             with self.assertRaisesRegex(ValueError, message):
@@ -221,6 +222,70 @@ class EngineTests(unittest.TestCase):
             engine.apply(field, SNAP, CHANGE)
         self.assertEqual(field.deletions, [(50, 55)])
         self.assertIn("I hasI have finished", field.value)
+
+    def test_deletion_removes_the_exact_span_once(self):
+        field = FakeField()
+        original = field.value
+        start = 42 + TEXT.index(" All")
+        edit = Edit(start, start + 4, "", "Remove the extra word.", "model")
+        snapshot = replace(SNAP, caret=start + 1)
+        field.snapshot = lambda: snapshot
+        engine.apply(field, snapshot, edit)
+        self.assertEqual(field.value, original[:start] + original[start + 4 :])
+        self.assertEqual(field.deletions, [(start, start + 4)])
+        self.assertEqual(field.caret, start)
+
+    def test_failed_deletion_is_never_retried(self):
+        field = FakeField()
+        start = 42 + TEXT.index(" All")
+        edit = Edit(start, start + 4, "", "Remove the extra word.", "model")
+
+        def ignored_delete(a, b):
+            field.deletions.append((a, b))
+
+        field.delete = ignored_delete
+        with patch("belleprose.engine.time.sleep"), self.assertRaisesRegex(ValueError, "verify"):
+            engine.apply(field, SNAP, edit)
+        self.assertEqual(field.deletions, [(start, start + 4)])
+        self.assertEqual(field.value, "." * 42 + TEXT)
+
+    def test_deletion_accepts_a_delayed_host_cache(self):
+        class DelayedDeleteField(FakeField):
+            pending = None
+
+            def count(self):
+                if self.pending:
+                    self.lag -= 1
+                    if not self.lag:
+                        self.value, self.pending = self.pending, None
+                return super().count()
+
+            def delete(self, a, b):
+                old = self.value
+                super().delete(a, b)
+                self.value, self.pending, self.lag = old, self.value, 3
+
+        field = DelayedDeleteField()
+        original = field.value
+        start = 42 + TEXT.index(" All")
+        engine.apply(field, SNAP, Edit(start, start + 4, "", "Remove.", "model"))
+        self.assertEqual(field.value, original[:start] + original[start + 4 :])
+        self.assertEqual(field.deletions, [(start, start + 4)])
+
+    def test_apply_all_combines_replacements_and_deletions(self):
+        text = "I has teh pen."
+        field = FakeField()
+        field.value = "." * 42 + text
+        snapshot = engine.Snapshot(text, 42, 42 + len(text), 42 + len(text))
+        field.snapshot = lambda: snapshot
+        edits = [
+            Edit(42, 47, "I have", "Agreement.", "grammar"),
+            Edit(47, 51, "", "Remove the extra word.", "model"),
+        ]
+        engine.apply_all(field, snapshot, edits)
+        self.assertEqual(field.value, "." * 42 + "I have pen.")
+        self.assertEqual(field.deletions, [(47, 51), (42, 47)])
+        self.assertEqual(field.caret, 42 + len("I have pen."))
 
     def test_firefox_delayed_cache_never_deletes_suffix(self):
         class DelayedField(FakeField):

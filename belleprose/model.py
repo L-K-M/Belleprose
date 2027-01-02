@@ -106,7 +106,7 @@ def parse(text, content, rewrite):
             start = text.find(old)
             if (
                 not old.strip()
-                or not new.strip()
+                or (new != "" and not new.strip())
                 or start < 0
                 or text.find(old, start + 1) >= 0
                 or old == new
@@ -115,7 +115,8 @@ def parse(text, content, rewrite):
                 continue
             end = start + len(old)
             if not any(e.start < end and start < e.end for e in edits):
-                edits.append(Edit(start, end, new, why[:180] or "Suggested correction", "model"))
+                reason = why[:180] or ("Remove this text." if not new else "Suggested correction")
+                edits.append(Edit(start, end, new, reason, "model"))
         if items and not edits:
             raise ValueError
         return sorted(edits, key=lambda x: x.start)

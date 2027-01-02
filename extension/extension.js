@@ -315,7 +315,7 @@ export default class Belleprose extends Extension {
             // A struck-through sentence is hard to compare, so a rewrite only dims the original.
             content.add_child(label(item.old,
                 item.kind === 'rewrite' ? 'belleprose-original' : 'belleprose-original belleprose-replaced', 0.65));
-            content.add_child(label(item.new, 'belleprose-proposal'));
+            content.add_child(label(item.new || 'Remove this text', 'belleprose-proposal'));
             if (item.reason)
                 content.add_child(label(item.reason, 'belleprose-reason', 0.8));
             if (item.options?.length) {
@@ -333,7 +333,8 @@ export default class Belleprose extends Extension {
         sheet.add_child(scroll);
         const row = new St.BoxLayout({style_class: 'belleprose-buttons'});
         if (item) {
-            row.add_child(button('Apply', () => this._action('apply'), 'belleprose-accept'));
+            row.add_child(button(item.new ? 'Apply' : 'Remove',
+                () => this._action('apply'), 'belleprose-accept'));
             row.add_child(button('Ignore', () => this._action('ignore')));
             if (total > 1)
                 row.add_child(button('Next', () => this._action('review')));
