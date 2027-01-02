@@ -64,18 +64,30 @@ export default class Belleprose extends Extension {
             Gio.DBusSignalFlags.NONE, (_bus, _sender, _path, _iface, _name, params) => {
                 if (!this._alive)
                     return;
-                const state = JSON.parse(params.deepUnpack()[0]);
+                let state;
+                try {
+                    state = JSON.parse(params.deepUnpack()[0]);
+                } catch {
+                    return;
+                }
+                if (!state || typeof state !== 'object' || Array.isArray(state) ||
+                    typeof state.window !== 'string' || !Array.isArray(state.items))
+                    return;
+                const message = typeof state.message === 'string' ? state.message : '';
+                const revision = typeof state.revision === 'number' ? state.revision : 0;
+                const index = Number.isInteger(state.index) && state.index >= 0 ? state.index : 0;
+                state = {...state, message, revision, index};
                 if (!this._window || state.window !== this._token)
                     return;
                 if (state.revision !== this._state?.revision) {
                     // After Ignore the service says where to continue.
-                    this._index = state.index ?? 0;
-                    this._open = state.opened;
+                    this._index = state.index;
+                    this._open = state.opened === true;
                     // A message without a model result is a notice: never mix it with Apply and Ignore.
                     this._noticeOnly = !state.items.length || state.notice === true;
                 } else if (state.message !== this._state.message) {
                     if (state.message) {
-                        this._open = state.opened;
+                        this._open = state.opened === true;
                         this._noticeOnly = state.notice === true || !state.items.length;
                     } else {
                         this._noticeOnly = false;
