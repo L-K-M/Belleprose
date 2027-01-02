@@ -123,6 +123,39 @@ def parse(text, content, rewrite):
         raise ValueError(INVALID) from None
 
 
+def http_error(status, discovery):
+    code = f"(HTTP {status})"
+    if status == 401:
+        if discovery:
+            return f"Couldn’t load models {code}. Check or replace the API key in Belleprose settings."
+        return (
+            f"The provider rejected the API key {code}. "
+            "Check or replace it in Belleprose settings."
+        )
+    if status == 403:
+        if discovery:
+            return f"Couldn’t load models {code}. Check the API key and account permissions."
+        return f"The provider refused access {code}. Check the API key and account permissions."
+    if status == 402:
+        owner = "Couldn’t load models" if discovery else "The provider"
+        return f"{owner} reported a billing or quota problem {code}. Check your plan and billing."
+    if status == 404:
+        if discovery:
+            return f"Couldn’t load models {code}. Check the API address."
+        return f"The provider has no model at this address {code}. Check the model ID and API address."
+    if status == 429:
+        if discovery:
+            return f"Couldn’t load models {code}. The provider is rate-limiting requests; try again shortly."
+        return f"The provider is rate-limiting requests {code}. Wait a moment or check your plan and quota."
+    if 500 <= status <= 599:
+        if discovery:
+            return f"Couldn’t load models {code}. Try again shortly."
+        return f"The provider returned a server error {code}. Try again shortly."
+    if discovery:
+        return f"Couldn’t load models {code}. Check the API address and key."
+    return f"The provider refused the request {code}. Check the model ID and provider settings."
+
+
 def send(url, path, headers, body=None, cancelled=lambda: False):
     discovery = body is None
     limit = MAX_CATALOG if discovery else MAX_REPLY
@@ -137,13 +170,7 @@ def send(url, path, headers, body=None, cancelled=lambda: False):
             conn.request("POST", path, json.dumps(body).encode(), headers)
         response = conn.getresponse()
         if response.status != 200:
-            if discovery:
-                raise ValueError(
-                    f"Couldn’t load models (HTTP {response.status}). Check the API address and key."
-                )
-            raise ValueError(
-                f"Provider returned HTTP {response.status}. Check the model, API key and quota."
-            )
+            raise ValueError(http_error(response.status, discovery))
         raw = response.read(limit + 1)
         if len(raw) > limit:
             raise ValueError(INVALID_CATALOG if discovery else INVALID)
