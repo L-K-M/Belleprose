@@ -228,6 +228,7 @@ class DesktopTests(unittest.TestCase):
         daemon.edits, daemon.originals, daemon.ignored, daemon.keep, daemon.hint = [], {}, [], [], None
         daemon.futures, daemon.timers, daemon.last_update = {}, {}, None
         daemon.message, daemon.opened = "", False
+        daemon.changed, daemon.read_pending = False, False
         daemon.cancelled = threading.Event()
         daemon.submit, daemon.publish, daemon.reset = Mock(), Mock(), Mock()
         return daemon
@@ -431,3 +432,70 @@ class DesktopTests(unittest.TestCase):
         self.assertFalse(daemon.ignored)
         self.assertIsNone(daemon.snapshot)
         self.assertEqual(daemon.keep, [])
+
+    def test_caret_move_keeps_marks_until_the_delayed_read(self):
+        daemon = self.session("I has teh pen.")
+        edit = Edit(0, 5, "I have", "Agreement.", "grammar")
+        daemon.edits, daemon.originals = [edit], {edit: "I has"}
+        daemon.node = node = object()
+        daemon.reset = Mock()
+        daemon.later = Mock()
+        daemon.event(SimpleNamespace(source=node, type="object:text-caret-moved"))
+        self.assertEqual(daemon.edits, [edit])
+        self.assertTrue(daemon.read_pending)
+        daemon.reset.assert_not_called()
+        daemon.later.assert_called_once_with("read", 220, daemon.check)
+
+    def test_selection_move_keeps_marks_and_cancels_stale_work(self):
+        daemon = self.session()
+        edit = Edit(0, 5, "I have", "Agreement.", "grammar")
+        daemon.edits, daemon.originals = [edit], {edit: "I has"}
+        daemon.node = node = object()
+        daemon.reset, daemon.later = Mock(), Mock()
+        running = Future()
+        running.set_running_or_notify_cancel()
+        daemon.futures["model"] = running
+        stop = daemon.cancelled
+        daemon.event(SimpleNamespace(source=node, type="object:text-selection-changed"))
+        self.assertEqual(daemon.edits, [edit])
+        self.assertTrue(stop.is_set())
+        self.assertNotIn("model", daemon.futures)
+        daemon.later.assert_called_once_with("read", 220, daemon.check)
+
+    def test_caret_event_during_typing_keeps_the_text_debounce(self):
+        daemon = self.session()
+        daemon.node = node = object()
+        daemon.changed = True
+        daemon.reset, daemon.later = Mock(), Mock()
+        daemon.event(SimpleNamespace(source=node, type="object:text-caret-moved"))
+        daemon.reset.assert_not_called()
+        daemon.later.assert_not_called()
+        self.assertFalse(daemon.read_pending)
+
+    def test_caret_move_cancels_a_progress_notice_without_hiding_marks(self):
+        daemon = self.session()
+        edit = Edit(0, 5, "I have", "Agreement.", "grammar")
+        daemon.edits, daemon.originals = [edit], {edit: "I has"}
+        daemon.node = node = object()
+        daemon.message, daemon.opened = "Checking…", True
+        daemon.later = Mock()
+        daemon.event(SimpleNamespace(source=node, type="object:text-caret-moved"))
+        self.assertEqual((daemon.message, daemon.opened), ("", True))
+        daemon.publish.assert_called_once_with()
+
+    def test_refresh_during_a_pending_read_does_not_clear_marks(self):
+        daemon = self.session()
+        daemon.edits = [Edit(0, 5, "I have", "Agreement.", "grammar")]
+        daemon.read_pending = True
+        daemon.reset = Mock()
+        with patch("belleprose.service.current_settings", return_value=daemon.settings):
+            self.assertTrue(Service.refresh(daemon))
+        daemon.field().snapshot.assert_not_called()
+        daemon.reset.assert_not_called()
+        daemon.publish.assert_called_once_with(daemon.message, daemon.opened)
+
+    def test_check_clears_the_pending_read_flag(self):
+        daemon = self.session()
+        daemon.read_pending = True
+        daemon.check()
+        self.assertFalse(daemon.read_pending)
