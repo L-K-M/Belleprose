@@ -13,6 +13,26 @@ const PATH = '/ch/lkmc/Belleprose';
 const actions = ['review', 'apply', 'ignore', 'check', 'rewrite', 'pause'];
 const kinds = {spelling: 'Spelling', grammar: 'Grammar', model: 'Model', rewrite: 'Rewrite'};
 
+function validUpdate(state) {
+    if (!state || typeof state !== 'object' || Array.isArray(state) ||
+        typeof state.window !== 'string' || !Number.isInteger(state.revision) || state.revision < 0 ||
+        !Array.isArray(state.items) || state.items.length > 8 ||
+        typeof state.message !== 'string' || typeof state.opened !== 'boolean')
+        return false;
+    if (state.index !== undefined && (!Number.isInteger(state.index) || state.index < 0))
+        return false;
+    for (const key of ['notice', 'paused', 'enabled']) {
+        if (state[key] !== undefined && typeof state[key] !== 'boolean')
+            return false;
+    }
+    return state.items.every(item => item && typeof item === 'object' &&
+        ['old', 'new', 'reason', 'kind'].every(key => typeof item[key] === 'string') &&
+        typeof item.sure === 'boolean' && Array.isArray(item.options) && item.options.length <= 4 &&
+        item.options.every(option => typeof option === 'string') &&
+        (item.rect === null || (Array.isArray(item.rect) && item.rect.length === 4 &&
+            item.rect.every(number => Number.isFinite(number)))));
+}
+
 function label(text, style, strength = 1) {
     // The Shell's CSS has no opacity property, so quieter text is set on the actor.
     const widget = new St.Label({text, style_class: style, x_expand: true,
@@ -62,34 +82,45 @@ export default class Belleprose extends Extension {
         }
         this._subscription = Gio.DBus.session.signal_subscribe(BUS, BUS, 'Update', PATH, null,
             Gio.DBusSignalFlags.NONE, (_bus, _sender, _path, _iface, _name, params) => {
-                if (!this._alive)
-                    return;
-                const state = JSON.parse(params.deepUnpack()[0]);
-                if (!this._window || state.window !== this._token)
-                    return;
-                if (state.revision !== this._state?.revision) {
-                    // After Ignore the service says where to continue.
-                    this._index = state.index ?? 0;
-                    this._open = state.opened;
-                    // A message without a model result is a notice: never mix it with Apply and Ignore.
-                    this._noticeOnly = !state.items.length || state.notice === true;
-                } else if (state.message !== this._state.message) {
-                    if (state.message) {
-                        this._open = state.opened;
-                        this._noticeOnly = state.notice === true || !state.items.length;
-                    } else {
-                        this._noticeOnly = false;
-                    }
-                }
-                this._state = state;
-                this._index = Math.min(this._index, Math.max(0, state.items.length - 1));
-                if (!state.items.length && !state.message)
-                    this._open = false;
-                this._draw();
+                if (this._alive)
+                    this._update(params);
             });
         this._watch = Gio.bus_watch_name(Gio.BusType.SESSION, BUS, Gio.BusNameWatcherFlags.AUTO_START,
             () => this._focus(), () => this._clear());
         this._focus();
+    }
+
+    _update(params) {
+        let state;
+        try {
+            const [payload] = params.deepUnpack();
+            if (typeof payload !== 'string')
+                return;
+            state = JSON.parse(payload);
+        } catch {
+            return;
+        }
+        if (!validUpdate(state) || !this._window || state.window !== this._token)
+            return;
+        if (state.revision !== this._state?.revision) {
+            // After Ignore the service says where to continue.
+            this._index = state.index ?? 0;
+            this._open = state.opened;
+            // A message without a model result is a notice: never mix it with Apply and Ignore.
+            this._noticeOnly = !state.items.length || state.notice === true;
+        } else if (state.message !== this._state.message) {
+            if (state.message) {
+                this._open = state.opened;
+                this._noticeOnly = state.notice === true || !state.items.length;
+            } else {
+                this._noticeOnly = false;
+            }
+        }
+        this._state = state;
+        this._index = Math.min(this._index, Math.max(0, state.items.length - 1));
+        if (!state.items.length && !state.message)
+            this._open = false;
+        this._draw();
     }
 
     _call(method, signature, args) {
@@ -275,10 +306,9 @@ export default class Belleprose extends Extension {
             card.style = 'max-width: ' + Math.ceil(room / scale) + 'px;';
         }
         if (card._options) {
-            // The row of further spellings keeps to the card's width; the first ones are the closest.
-            while (card._options.get_n_children() > 1 &&
-                card._options.get_preferred_width(-1)[1] > room)
-                card._options.get_last_child().destroy();
+            // Keep every alternative: stack them when a horizontal row would lose choices.
+            if (card._options.get_preferred_width(-1)[1] > room)
+                card._options.orientation = Clutter.Orientation.VERTICAL;
         }
         const width = card.get_preferred_width(-1)[1];
         const height = card.get_preferred_height(width)[1];
