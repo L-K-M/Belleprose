@@ -262,6 +262,17 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(corrected("she has saw it"), "she has seen it")
         self.assertEqual(corrected("between you and I"), "between you and me")
 
+    def test_modal_of_course_is_not_a_modal_have_error(self):
+        for text in (
+            "We could of course try again.",
+            "She should of course know.",
+            "It might of course happen.",
+            "They would of course agree.",
+            "You must of course be careful.",
+        ):
+            self.assertEqual(check(text), [], text)
+        self.assertEqual(corrected("We could of gone."), "We could have gone.")
+
     def test_common_typos(self):
         self.assertEqual(corrected("teh cat"), "the cat")
         self.assertEqual(corrected("Teh cat"), "The cat")
