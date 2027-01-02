@@ -380,3 +380,16 @@ under “In review” above; duplicates of earlier entries are cross-referenced 
 61. **Always-ignored words do not reach model suggestions** — `engine.local()` filters them, but
     `Service.complete()` shows model edits that change nothing else. Drop a model edit that lies
     within `engine.ignored_spans()`.
+
+## Suggestion card follow-up (2027-01-02)
+
+62. **Keep alternate spellings reachable** — In `extension/extension.js`, `_draw()`
+    destroys trailing options until the row fits. Try wrapping the buttons inside the
+    existing scroll view, preserving each original `apply:N` index. Keep short lists
+    on one line. Test four long alternatives with enlarged text, scroll to the last,
+    apply it and verify the replacement and that the action row stays visible.
+63. **Show which edits Apply all covers** — `_card()` offers Apply all when two or
+    more edits are sure, even while displaying a distant guess that will be skipped.
+    Try “Apply 2 of 3” for mixed lists and explain on the uncertain item that it
+    needs individual approval. Check the five-button row at enlarged text sizes and
+    verify that the uncertain word stays underlined after the other two are applied.
