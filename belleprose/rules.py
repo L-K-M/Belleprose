@@ -264,7 +264,7 @@ def _pronoun_i(m: re.Match) -> str | tuple[str, str] | None:
         expected, reason = "are", "Use 'are' with a compound subject."
     else:
         expected, reason = "am", "Use 'am' with 'I'."
-    return m[1] + m[2] + _case_like(m[3], expected), reason
+    return "I" + m[2] + _case_like(m[3], expected), reason
 
 
 # Words that start with the sound "you" take "a": a unicycle, a user, a utopia, a uranium mine.
@@ -343,6 +343,22 @@ def _typo(fix: str):
     return replace
 
 
+# Verbs and adverbs that only follow the pronoun, so "i = 0", "chapter i" and "i, ii, iii" stay alone.
+_AFTER_I = (
+    "am|have|had|was|will|would|can|could|should|might|must|may|do|did|don['’]?t|didn['’]?t|can['’]?t|won['’]?t"
+    "|think|thought|know|knew|want|wanted|need|needed|like|liked|love|loved|hope|guess|feel|felt|see|saw"
+    "|went|got|get|made|said|say|mean|believe|agree|understand|remember|wish|wonder|just|really|also|never"
+    "|always|still|already|actually|probably"
+)
+
+
+def _lone_i(m: re.Match) -> str | None:
+    previous = re.search(r"([\w'-]+)[ \t]+$", m.string[: m.start()])
+    if previous and previous[1].lower() in _LABELS | {"index", "integer", "counter", "let"}:
+        return None  # "section i can wait", "index i will grow"
+    return "I" + m[1][1:]
+
+
 def _r(pattern: str, repl, reason: str, group: int = 0, kind: str = "grammar"):
     return (re.compile(pattern, re.I), repl, reason, group, kind)
 
@@ -377,6 +393,28 @@ _RULES = (
         r"\b(a|an)([ \t]+)([A-Za-z][A-Za-z'-]*)",
         _article,
         "Use the article that matches the following sound.",
+    ),
+    # The two slips that no dictionary sees. Both patterns are case-sensitive.
+    (
+        re.compile(rf"(?<![\w.'’/-])(i)[ \t]+(?:{_AFTER_I})(?![\w'’-])"),
+        _lone_i,
+        "Write the pronoun 'I' as a capital letter.",
+        1,
+        "grammar",
+    ),
+    (
+        re.compile(r"(?<![\w.'’/-])(i['’](?:m|ve|ll|d))(?![\w'’-])"),
+        _lone_i,
+        "Write the pronoun 'I' as a capital letter.",
+        1,
+        "grammar",
+    ),
+    (
+        re.compile(r"\b([Ii]ts)[ \t]+(?:a|an|the|been|not|going to)(?![\w'’-])"),
+        lambda m: m[1][:2] + "'s",
+        "Use 'it's' for 'it is' or 'it has'.",
+        1,
+        "grammar",
     ),
     # Common misused phrases.
     _r(r"\b(could|should|would|must|might)(\s+)(of)\b", "have", "Use 'have' after a modal verb.", 3),
@@ -422,6 +460,7 @@ def check(text: str, known_elsewhere=None) -> list[Edit]:
     """Return sorted, non-overlapping grammar/typo edits for *text*."""
     protected = protected_spans(text)
     found: list[Edit] = []
+    curly = "’" in text and "'" not in text  # write apostrophes the way the text does
     for pattern, repl, reason, group, kind in _RULES:
         for m in pattern.finditer(text):
             value = repl(m) if callable(repl) else _case_like(m.group(group), repl)
@@ -435,9 +474,11 @@ def check(text: str, known_elsewhere=None) -> list[Edit]:
             # German "im" and "an der", for example, can look like English
             # contraction or article errors. Check the entire match, never
             # just the replacement span of a multi-word grammar rule.
-            if known_elsewhere and (m[0].isalpha() or repl is _article):
+            if known_elsewhere and (m[0].isalpha() or repl in (_article, _lone_i)):
                 if known_elsewhere(m[0].split()):
                     continue
+            if curly:
+                value = value.replace("'", "’")
             found.append(Edit(start, end, value, reason, kind))
     found = [e for e in found if not _overlaps(e, protected)]
     found.sort(key=lambda e: (e.start, e.end))
