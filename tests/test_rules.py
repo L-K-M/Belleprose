@@ -224,7 +224,14 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(check("Ping me on IM."), [])
         self.assertEqual(corrected("IM sure"), "I'M sure")
         self.assertEqual(check("He arrived early, as is his wont."), [])
+        for text in (
+            "He was wont to walk.",
+            "They were wont to gather.",
+            "She is wont to sing.",
+        ):
+            self.assertEqual(check(text), [], text)
         self.assertEqual(corrected("He wont go."), "He won't go.")
+        self.assertEqual(corrected("They wont go."), "They won't go.")
         for text in ("Teh Tarik is a drink.", "Daniel Teh signed the report."):
             self.assertEqual(check(text), [], text)
         self.assertEqual(corrected("Teh cat sat there."), "The cat sat there.")
