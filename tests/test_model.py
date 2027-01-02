@@ -112,6 +112,21 @@ class ConfigTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     config.load()
 
+    def test_snapshot_and_restore_are_exact_and_recover_missing_files(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(config, "PATH", Path(tmp) / "settings"):
+            self.assertIsNone(config.snapshot())
+            prefs = provider("openai")
+            config.save(prefs)
+            original = config.snapshot()
+            config.save(Settings())
+            self.assertEqual(config.load(), Settings())
+            config.restore(original)
+            self.assertEqual(config.PATH.read_bytes(), original)
+            self.assertEqual(config.load(), prefs)
+            config.restore(None)
+            self.assertFalse(config.PATH.exists())
+            self.assertEqual(config.load(), Settings())
+
     def test_consent_bound_to_mode_provider_and_model(self):
         s = provider("openai")
         for mod in (

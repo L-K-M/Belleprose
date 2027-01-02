@@ -75,6 +75,48 @@ class DesktopTests(unittest.TestCase):
 
         self.assertIsNone(desktop_info("ch.lkmc.Belleprose.Missing.desktop"))
 
+    def test_save_writes_settings_before_keyring_and_rolls_back_on_failure(self):
+        from belleprose import config, preferences
+
+        calls = []
+        prefs = Settings(provider="custom", url="https://example.org/chat", use_key=True)
+
+        def fail(*args):
+            calls.append(("keyring", args))
+            raise ValueError("locked")
+
+        with (
+            patch.object(config, "snapshot", return_value=b"previous"),
+            patch.object(config, "save", side_effect=lambda value: calls.append(("save", value))),
+            patch.object(preferences, "keyring", side_effect=fail),
+            patch.object(config, "restore", side_effect=lambda value: calls.append(("restore", value))),
+        ):
+            with self.assertRaisesRegex(ValueError, "locked"):
+                preferences.save_preferences(prefs, "secret")
+        self.assertEqual(calls[0], ("save", prefs))
+        self.assertEqual(calls[1], ("keyring", (prefs, "store", "secret")))
+        self.assertEqual(calls[2], ("restore", b"previous"))
+
+    def test_save_clears_an_old_key_only_after_writing_settings(self):
+        from belleprose import config, preferences
+
+        calls = []
+        prefs = Settings()
+        old = Settings(provider="custom", url="https://example.org/chat", use_key=True)
+        with (
+            patch.object(config, "snapshot", return_value=b"previous"),
+            patch.object(config, "save", side_effect=lambda value: calls.append("save")),
+            patch.object(
+                preferences,
+                "keyring",
+                side_effect=lambda value, operation: calls.append((value, operation)),
+            ),
+            patch.object(config, "restore") as restore,
+        ):
+            preferences.save_preferences(prefs, forget=old)
+        self.assertEqual(calls, ["save", (old, "clear")])
+        restore.assert_not_called()
+
     def field(self, role=None, attributes=None, app="notes", pid=134):
         node = Mock()
         node.get_process_id.return_value = pid
