@@ -358,8 +358,20 @@ class RuleTests(unittest.TestCase):
             'He said "I has finished."',
             'The word "teh" is wrong.',
             "She wrote “you is here” in the note.",
+            "'I has finished.'",
+            "The word 'teh' is wrong.",
+            "She wrote ‘you is here’ in the note.",
         ):
             self.assertEqual(check(text), [], text)
+        # Contractions and possessives outside the quotation are still checked.
+        self.assertEqual(
+            corrected("I dont know what 'teh' means."),
+            "I don't know what 'teh' means.",
+        )
+        self.assertEqual(
+            corrected("James' book says you is wrong."),
+            "James' book says you are wrong.",
+        )
 
     def test_good_sentences_produce_no_edits(self):
         for text in (
