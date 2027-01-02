@@ -3,6 +3,7 @@
 import threading
 import unittest
 from concurrent.futures import Future
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -253,6 +254,31 @@ class DesktopTests(unittest.TestCase):
         daemon.complete(1, "model", future, True)
         self.assertEqual([e.replacement for e in daemon.edits], ["the"])
         daemon.publish.assert_called_once_with("The model did not answer for 25 seconds.", True)
+
+    def test_model_corrections_skip_always_ignored_words(self):
+        daemon = self.session("Belleprose is teh useful tool.")
+        daemon.settings = replace(daemon.settings, custom_words=("Belleprose",))
+        future = Future()
+        future.set_result(
+            [
+                Edit(0, 16, "Belleprose are", "Agreement.", "model"),
+                Edit(14, 17, "the", "Spelling.", "model"),
+            ]
+        )
+        daemon.futures["model"] = future
+        daemon.complete(1, "model", future, True)
+        self.assertEqual([(e.start, e.replacement) for e in daemon.edits], [(14, "the")])
+
+    def test_rewriting_a_passage_can_include_an_ignored_word(self):
+        daemon = self.session("Belleprose is useful.")
+        daemon.settings = replace(daemon.settings, custom_words=("Belleprose",))
+        future = Future()
+        future.set_result(
+            [Edit(0, len(daemon.snapshot.text), "Belleprose is very useful.", "", "rewrite")]
+        )
+        daemon.futures["model"] = future
+        daemon.complete(1, "model", future, True)
+        self.assertEqual([e.kind for e in daemon.edits], ["rewrite"])
 
     def test_model_check_leaves_the_edits_and_the_revision_alone(self):
         daemon = self.session()
