@@ -22,7 +22,8 @@ do not propose them again without a new reason:
 ## In review (2027-01-02)
 
 - #35 — sentence boundaries across common abbreviations and closing quotes (new entry 64).
-- #36 — helper verbs and compound subjects no longer cause false agreement edits (entry 59).
+- #36 and #47 — helper verbs and compound subjects no longer cause false agreement edits
+  (entry 59).
 - #38 — remove a whole accidental run of repeated words in one correction (new entry 65).
 - #39 — synchronise the Shell extension's integer version during release bumps (entry 55).
 - #40 — manual checks run locally when the model provider is Off (entry 10).
@@ -34,11 +35,18 @@ do not propose them again without a new reason:
 - #58 — an icon in the top bar while checking is paused (entry 12, part of entry 49).
 - #59 — underlines stay during caret moves, typing and Apply (entry 46); reading order (entry 6).
 - #60 — the card fades and grows in from its word.
-- #37 — auxiliary verbs, compound subjects and letter labels no longer cause false agreement/article
-  edits; single quotes are protected and inline backticks no longer span lines (entry 35, former 59–60).
-- #52 — malformed Shell updates leave the current card untouched, wide alternative lists stack inside
-  the scroll view, and selection follows the Shell accent (entries 37 and 62, part of 66).
+- #37 and #68 — auxiliary verbs, compound subjects and letter labels no longer cause false
+  agreement/article edits; single-quoted examples are protected and inline backticks no longer
+  span lines (entry 35, former 59–60).
+- #52 and #72 — malformed Shell updates leave the current card untouched, wide alternative
+  lists stack inside the scroll view, and selection follows the Shell accent (entries 37 and
+  62, part of 66).
 - #64 — model corrections respect always-ignored words and phrases (former entry 61).
+- #45 — modal + “of course” phrases are no longer rewritten (new entry 74).
+- #65 — the app-exclusion picker has a no-match empty state (entry 38).
+- #67 — the model picker follows increased GTK text scaling (entry 18).
+- #75 — spelling alternatives announce their Apply action to assistive technology (new entry 76).
+- #76 — “wont” remains an adjective after a form of be (new entry 75).
 
 ## Performance
 
@@ -105,9 +113,6 @@ numbers above are cross-referenced rather than repeated; nothing above was remov
     `choose_app()` creates an `Adw.ActionRow` (with icon) for every installed
     application before the dialog opens; on systems with hundreds of apps the dialog can
     hitch. Populate lazily or cap the initial list. (Performance.)
-18. **Model picker ignores text scaling (minor)** — `belleprose/model_picker.py` uses
-    fixed pixel sizes (260 px wide popover, 230 px max list height) that do not follow
-    the GTK text-scaling factor.
 20. **"Check whole field" action** — model checks are limited to the selection or the
     sentence at the caret (≤ 1,200 characters); a deliberate, chunked whole-field check
     would help long documents.
@@ -192,8 +197,6 @@ turned out to duplicate concurrent work are cross-referenced there rather than r
     validates the envelope and item fields in `_update()` and leaves the previous state intact
     on failure; the headless Shell check injected malformed JSON, null items, bad rectangles
     and non-string alternatives.
-38. **Exclusion picker has no empty state** — filtering installed apps in
-    `preferences.py` can leave a blank boxed list. Add a visible no-matches/loading state.
 39. **Provider setup errors are not actionable enough** — authentication, quota, offline
     server, missing model and model-not-capable failures mostly collapse into generic
     messages. Map common HTTP/provider responses to recovery copy and add local-server
@@ -418,7 +421,7 @@ under “In review” above; duplicates of earlier entries are cross-referenced 
     accent. Before changing them, render light, dark and high-contrast themes and measure
     contrast; prefer semantic St colours where supported. Keep a non-colour distinction
     between spelling and grammar (for example dashed versus solid) so the cue does not
-    depend on red versus green alone. **In review:** #52 makes selection follow
+    depend on red versus green alone. **In review:** #52 and #72 make selection follow
     `-st-accent-color`; normal underline colours and high-contrast/non-colour cues remain open.
 
 ## Additional findings (opus-5-6 review, 2027-01-02)
@@ -458,3 +461,20 @@ under “In review” above; duplicates of earlier entries are cross-referenced 
     notice, and define what happens when the file becomes readable again. This was confirmed in
     code but not reproduced with a live file failure. Related: entry 50 should surface the same
     settings/field verdict instead of leaving the user to infer why checking stopped.
+
+## Additional findings (deepseek-4-1-flash-1 review, 2027-01-02)
+
+74. **Modal “of course” is rewritten as if it were a verb error** — `belleprose/rules.py`
+    changes “We could of course try again.” to “We could have course.” The pattern catches every
+    `could|should|would|must|might of`, including the ordinary `of course` construction. Guard
+    the rule when `of` is followed by `course`, and retain the genuine “could of gone” correction.
+    **In review:** #45 covers all five modals with regression tests.
+75. **The adjective “wont” becomes “won’t”** — `belleprose/rules.py` guards possessive “his wont”
+    but rewrites “He was wont to walk.” to “He was won’t to walk.” Extend the context guard to
+    possessive determiners and forms of be that introduce the adjective, while still correcting
+    “He wont go” and “They wont go”. **In review:** #76 adds the guard and tests both meanings.
+76. **Spelling alternatives do not announce their action** — each alternate-spelling button in
+    `extension/extension.js` has the replacement word as its accessible name, so assistive
+    technology announces “repo” without saying what activation does. Set names such as
+    “Apply repo” while keeping the visible word as the button label. **In review:** #75 changes
+    the shared button helper and verifies the accessible names in the headless Shell.
