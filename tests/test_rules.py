@@ -25,6 +25,53 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(corrected("he are late"), "he is late")
         self.assertEqual(corrected("we was early"), "we were early")
 
+    def test_agreement_needs_the_pronoun_as_the_subject(self):
+        for text in (
+            "Did he have it?",
+            "Does she have a car?",
+            "What does it have to do with us?",
+            "May he have peace.",
+            "Let it have a moment.",
+            "You and he are friends.",
+            "Neither you nor she have time.",
+            "The gift he gave you was nice.",
+            "What I told you is true.",
+            "Talking to you was great.",
+            "One of you is wrong.",
+            "Each of you was right.",
+            "Everyone but you is here.",
+            "The task before you is hard.",
+            "Nobody as kind as you is mean.",
+            "The people near it are nice.",
+            "I recommend it have a title.",
+            "We insist that he have a seat.",
+            "Why didn't she have one?",
+            "Mary's brother and he don't talk.",
+        ):
+            self.assertEqual(check(text), [], text)
+
+    def test_agreement_after_the_start_of_a_clause(self):
+        for text, expected in (
+            ("I left because they was late.", "I left because they were late."),
+            ("I has an apple and we was happy.", "I have an apple and we were happy."),
+            ("My dad told me he have it.", "My dad told me he has it."),
+            ("The house they was in", "The house they were in"),
+            ("I think he have it.", "I think he has it."),
+            ("She said they was here.", "She said they were here."),
+            ("Yesterday you was fine.", "Yesterday you were fine."),
+            ("He left, but it are fine.", "He left, but it is fine."),
+            ("“Well,” he have said.", "“Well,” he has said."),
+            ("Done.\nIt have rained.", "Done.\nIt has rained."),
+        ):
+            self.assertEqual(corrected(text), expected)
+
+    def test_do_not_with_a_singular_subject(self):
+        self.assertEqual(corrected("He don't care."), "He doesn't care.")
+        self.assertEqual(corrected("I know it don’t matter."), "I know it doesn’t matter.")
+        self.assertEqual(corrected("she dont know"), "she doesn't know")
+        self.assertEqual(check("They don't care."), [])
+        self.assertEqual(corrected("If it don't work, call."), "If it doesn't work, call.")
+
     def test_case_is_preserved(self):
         self.assertEqual(corrected("I HAS finished"), "I HAVE finished")
         self.assertEqual(corrected("You Is right"), "You Are right")
