@@ -299,6 +299,39 @@ class EngineTests(unittest.TestCase):
         edits = engine.local(engine.Snapshot(s, 0, len(s), 6), Settings(), (Lexicon(),))
         self.assertEqual([(e.start, e.replacement) for e in edits], [(2, "the"), (6, "hello")])
 
+    def test_dictionary_suggestions_are_bounded_cached_and_independent(self):
+        class CountingDictionary:
+            def __init__(self):
+                self.checks = 0
+                self.suggestions = 0
+
+            def check(self, word):
+                self.checks += 1
+                return word == "hello"
+
+            def suggest(self, word):
+                self.suggestions += 1
+                return ["hello", "hallo"]
+
+        dictionary = CountingDictionary()
+        engine._cached_suggestions.cache_clear()
+        self.addCleanup(engine._cached_suggestions.cache_clear)
+        first, close = engine.suggestions("helo", (dictionary,))
+        self.assertTrue(close)
+        self.assertEqual(first, ["hello", "hallo"])
+        checks, suggestions = dictionary.checks, dictionary.suggestions
+        first.append("changed")
+
+        second, close = engine.suggestions("helo", (dictionary,))
+        self.assertTrue(close)
+        self.assertEqual(second, ["hello", "hallo"])
+        self.assertEqual((dictionary.checks, dictionary.suggestions), (checks, suggestions))
+
+        other = CountingDictionary()
+        engine.suggestions("helo", (other,))
+        self.assertEqual(other.suggestions, 1)
+        self.assertEqual(engine._cached_suggestions.cache_info().maxsize, 2048)
+
 
 if __name__ == "__main__":
     unittest.main()
