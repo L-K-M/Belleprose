@@ -59,6 +59,9 @@ _PROTECTED = (
     re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"),
     re.compile(r"`[^`]*`"),
     re.compile(r'"[^"\n]*"|“[^”\n]*”'),
+    # An apostrophe inside a word is a contraction or possessive, not an opening quote.
+    re.compile(r"(?<!\w)'[^'\n]*'(?!\w)"),
+    re.compile(r"‘[^’\n]*’"),
     re.compile(r"\b\w*_\w+\b"),
     re.compile(r"\b\w+::\w+\b"),
     re.compile(r"\b[A-Za-z_]\w*(?:\.[A-Za-z_]\w+)+\b"),
