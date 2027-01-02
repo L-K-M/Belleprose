@@ -352,9 +352,7 @@ class Service:
             self.node = None
             self.listen()
             self.reset()
-            self.publish(
-                "Paused until you resume or sign out." if self.paused else "Checking resumed.", True
-            )
+            self.publish("Paused for this session." if self.paused else "Checking resumed.", True)
             return
         if not self.listening:
             self.publish(
@@ -412,8 +410,10 @@ class Service:
     def refresh(self):
         prefs = current_settings()
         if prefs != self.settings:
+            was_enabled = self.settings.enabled
             self.settings = prefs
-            self.paused = False
+            if was_enabled and not prefs.enabled:
+                self.paused = False
             self.node = None
             self.listen()
             self.reset()
