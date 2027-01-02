@@ -11,6 +11,7 @@ from gi.repository import Gio, GLib
 from . import config, engine, model
 from .access import A, Field
 from .keys import keyring
+from .types import Edit
 
 BUS = config.APP_ID + ".Service"
 PATH = "/ch/lkmc/Belleprose"
@@ -75,6 +76,7 @@ class Service:
         self.originals = {}  # the field text each edit marks, to recognise it again after an edit
         self.keep = []  # suggestions that Apply left behind, for the next check to bring back
         self.hint = None  # where the popup should continue after Ignore
+        self.undo = None  # the reverse edits for the last Apply, available from its notice
         self.message, self.opened = "", False
         self.changed = False
         self.ignored = []
@@ -175,6 +177,7 @@ class Service:
         self.edits = []
         self.originals = {}
         self.hint = None
+        self.undo = None
         self.message, self.opened = "", False
         if self.node is None:
             self.ignored.clear()
@@ -191,6 +194,13 @@ class Service:
                 self.node = None
                 self.reset()
             return
+        typed = kind.startswith("object:text-changed")
+        if self.node == node and self.undo is not None and kind.startswith("object:text"):
+            # Apply emits its own accessibility events. Keep the Undo notice alive while the
+            # field settles; Undo verifies the exact replacement again before changing anything.
+            self.changed = typed or self.changed
+            self.later("read", 380 if typed else 220, self.check)
+            return
         if self.node != node:
             if not kind.endswith(":focused") and self.node is not None:
                 return
@@ -198,7 +208,6 @@ class Service:
             self.ignored.clear()
             self.keep.clear()
             self.changed = False
-        typed = kind.startswith("object:text-changed")
         self.reset(changed=typed or self.changed)
         self.later("read", 380 if typed else 220, self.check)
 
@@ -332,6 +341,46 @@ class Service:
     def remember(self):
         self.originals = {e: self.original(e.start, e.end) for e in self.edits}
 
+    def reverse_edits(self, edits, originals):
+        """Where each replacement landed, and the reverse edit that restores its source."""
+        ordered = sorted(edits, key=lambda e: e.start)
+        reverse = []
+        expected = []
+        shift = 0
+        for edit in ordered:
+            start = edit.start + shift
+            reverse.append(
+                Edit(start, start + len(edit.replacement), originals[edit], "", "undo")
+            )
+            expected.append(edit.replacement)
+            shift += len(edit.replacement) - (edit.end - edit.start)
+        return tuple(reverse), tuple(expected)
+
+    def undo_last(self):
+        undo, self.undo = self.undo, None
+        if undo is None:
+            self.publish("Nothing to undo.", True)
+            return
+        reverse, expected = undo
+        try:
+            field = self.field()
+            snapshot = field.snapshot()
+            for edit, current in zip(reverse, expected):
+                start = edit.start - snapshot.offset
+                end = edit.end - snapshot.offset
+                if not (0 <= start < end <= len(snapshot.text)):
+                    raise ValueError("Move the cursor near the changed text to undo it.")
+                if snapshot.text[start:end] != current:
+                    raise ValueError("That change has already been edited.")
+            engine.apply_all(field, snapshot, reverse)
+        except (GLib.Error, ValueError, RuntimeError) as exc:
+            self.reset()
+            self.publish(str(exc) if type(exc) is ValueError else engine.PARTIAL, True)
+            return
+        self.reset()
+        self.publish("Change undone.", True)
+        self.later("read", 300, self.check)
+
     def action(self, command, revision, index):
         alternative = 0  # "apply:2" takes the second alternative of a spelling suggestion
         if command.startswith("apply:"):
@@ -340,6 +389,7 @@ class Service:
                 alternative = int(number)
         if command == "dismiss":
             if revision == self.display_id:
+                self.undo = None
                 if self.edits:
                     # Closing a notice keeps the underlines and drops the model check it waited for.
                     self.supersede()
@@ -361,12 +411,18 @@ class Service:
                 "Resume checking." if self.paused else "Turn on checking in Belleprose settings.", True
             )
             return
+        if command == "undo":
+            if revision == self.display_id:
+                self.undo_last()
+            return
         if command == "review":
+            self.undo = None
             self.publish(
                 "No suggestions here." if self.node else "Click in a supported text field first.", True
             )
             return
         if command in ("check", "rewrite"):
+            self.undo = None
             self.supersede()
             self.check(command)
             return
@@ -374,6 +430,7 @@ class Service:
             return
         if not (0 <= index < len(self.edits)):
             return
+        self.undo = None  # any other accepted command supersedes the previous Apply
         if command == "ignore":
             edit = self.edits.pop(index)
             self.ignored.append((edit.start, self.original(edit.start, edit.end)))
@@ -385,6 +442,7 @@ class Service:
             edit = self.edits[index]
             if 0 < alternative <= len(edit.options):
                 edit = replace(edit, replacement=edit.options[alternative - 1])
+            original = self.original(edit.start, edit.end)
             try:
                 engine.apply(self.field(), self.snapshot, edit)
             except (GLib.Error, ValueError, RuntimeError) as exc:
@@ -394,10 +452,13 @@ class Service:
             self.keep = engine.remaining(self.edits, index, lambda e: self.original(e.start, e.end), edit)
             self.ignored = engine.shifted(self.ignored, edit)
             self.reset()
+            self.undo = self.reverse_edits([edit], {edit: original})
+            self.publish("Applied.", True)
             self.later("read", 300, self.check)
         elif command == "apply_all":
             # Distant guesses stay marked for a look: the word may well be a name.
             edits = [e for e in self.edits if e.sure]
+            originals = {edit: self.original(edit.start, edit.end) for edit in edits}
             try:
                 engine.apply_all(self.field(), self.snapshot, edits)
             except (GLib.Error, ValueError, RuntimeError) as exc:
@@ -407,6 +468,9 @@ class Service:
             for edit in sorted(edits, key=lambda e: e.start, reverse=True):
                 self.ignored = engine.shifted(self.ignored, edit)
             self.reset()
+            if edits:
+                self.undo = self.reverse_edits(edits, originals)
+                self.publish("Applied.", True)
             self.later("read", 300, self.check)
 
     def refresh(self):
@@ -468,6 +532,7 @@ class Service:
                 notice=bool(opened and message),
                 paused=self.paused,
                 enabled=self.settings.enabled,
+                undo=bool(self.undo),
             )
         )
         if fresh:

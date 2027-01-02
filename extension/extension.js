@@ -213,7 +213,7 @@ export default class Belleprose extends Extension {
         if (!this._state || !this._window || this._window !== global.display.focus_window ||
             Main.overview.visible || Main.sessionMode.isLocked)
             return;
-        const {items, message} = this._state;
+        const {items, message, undo = false} = this._state;
         if (!items.length && !message)
             return;
         const frame = this._window.get_frame_rect();
@@ -259,7 +259,7 @@ export default class Belleprose extends Extension {
         let card;
         if (this._open) {
             card = this._card(this._noticeOnly ? null : items[this._index],
-                this._noticeOnly ? message : '', items);
+                this._noticeOnly ? message : '', items, undo);
         } else {
             const accessibleName = message ? 'Show message' : items.length === 1
                 ? 'Review 1 suggestion' : `Review ${items.length} suggestions`;
@@ -295,7 +295,7 @@ export default class Belleprose extends Extension {
         }
     }
 
-    _card(item, message, items) {
+    _card(item, message, items, undo = false) {
         const total = items.length;
         // The Shell's own popover and notification-button styles keep the card in step with the
         // system style, light or dark, and with the accent colour.
@@ -340,6 +340,8 @@ export default class Belleprose extends Extension {
             // Leaves distant dictionary guesses alone, so it needs at least two others.
             if (items.filter(other => other.sure).length > 1)
                 row.add_child(button('Apply all', () => this._action('apply_all')));
+        } else if (undo) {
+            row.add_child(button('Undo', () => this._action('undo'), 'belleprose-accept'));
         } else if (!message.endsWith('…')) {
             row.add_child(button('Settings', () => {
                 Gio.DesktopAppInfo.new('ch.lkmc.Belleprose.desktop')?.launch([], null);
