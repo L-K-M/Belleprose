@@ -1,27 +1,59 @@
 #!/usr/bin/env python3
-"""Synchronise package metadata during an lkm-release version bump."""
+"""Synchronise package and Shell metadata during an lkm-release version bump."""
 
 import datetime
+import json
 import re
 import sys
 from pathlib import Path
 
+
+def version_parts(version):
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        raise SystemExit("Use a three-part version such as 1.0.0.")
+    parts = tuple(map(int, version.split(".")))
+    if any(part > 999 for part in parts):
+        raise SystemExit("Use version components from 0 to 999.")
+    return parts
+
+
+def shell_version(parts):
+    major, minor, patch = parts
+    return major * 1_000_000 + minor * 1_000 + patch
+
+
+if len(sys.argv) != 2:
+    raise SystemExit("Usage: scripts/update-version X.Y.Z")
 version = sys.argv[1]
+parts = version_parts(version)
 spec = Path("data/belleprose.spec")
 xml = Path("data/ch.lkmc.Belleprose.metainfo.xml")
+shell = Path("extension/metadata.json")
 text = spec.read_text()
-old = re.search(r"^Version: (\S+)$", text, re.M)[1]
-if not re.fullmatch(r"\d+\.\d+\.\d+", version):
-    raise SystemExit("Use a three-part version such as 1.0.0.")
-if version == old:
-    sys.exit(0)
-if tuple(map(int, version.split("."))) <= tuple(map(int, old.split("."))):
+match = re.search(r"^Version: (\S+)$", text, re.M)
+if not match:
+    raise SystemExit("Missing Version in data/belleprose.spec.")
+old = match[1]
+old_parts = version_parts(old)
+if parts < old_parts:
     raise SystemExit("Choose a higher version for the update channel.")
-today = datetime.datetime.now(datetime.timezone.utc).date()
-release = f'    <release version="{version}" date="{today}"/>'
-metadata = xml.read_text().replace("<releases>", f"<releases>\n{release}", 1)
-if release not in metadata:
-    raise SystemExit("Missing AppStream releases element.")
-text = text.replace(f"Version: {old}\n", f"Version: {version}\n", 1)
-spec.write_text(text)
-xml.write_text(metadata)
+
+shell_data = json.loads(shell.read_text())
+if not isinstance(shell_data, dict):
+    raise SystemExit("Missing Shell metadata object.")
+shell_data["version"] = shell_version(parts)
+shell_text = json.dumps(shell_data, indent=2) + "\n"
+
+new_text, new_xml = text, xml.read_text()
+if parts > old_parts:
+    today = datetime.datetime.now(datetime.timezone.utc).date()
+    release = f'    <release version="{version}" date="{today}"/>'
+    if "<releases>" not in new_xml:
+        raise SystemExit("Missing AppStream releases element.")
+    new_text = text.replace(f"Version: {old}\n", f"Version: {version}\n", 1)
+    new_xml = new_xml.replace("<releases>", f"<releases>\n{release}", 1)
+
+# Same-version runs synchronize Shell metadata without duplicating an AppStream release.
+for path, content in ((spec, new_text), (xml, new_xml), (shell, shell_text)):
+    if path.read_text() != content:
+        path.write_text(content)
