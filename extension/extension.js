@@ -13,6 +13,44 @@ const PATH = '/ch/lkmc/Belleprose';
 const actions = ['review', 'apply', 'ignore', 'check', 'rewrite', 'pause'];
 const kinds = {spelling: 'Spelling', grammar: 'Grammar', model: 'Model', rewrite: 'Rewrite'};
 
+function finiteNumber(value) {
+    return typeof value === 'number' && Number.isFinite(value);
+}
+
+function validRect(value) {
+    return value === null ||
+        (Array.isArray(value) && value.length === 4 && value.every(finiteNumber));
+}
+
+function validItem(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value) &&
+        typeof value.old === 'string' && typeof value.new === 'string' &&
+        typeof value.reason === 'string' && typeof value.kind === 'string' &&
+        typeof value.sure === 'boolean' && validRect(value.rect) &&
+        Array.isArray(value.options) && value.options.every(option => typeof option === 'string');
+}
+
+function parseUpdate(raw) {
+    if (typeof raw !== 'string')
+        return null;
+    try {
+        const state = JSON.parse(raw);
+        if (state === null || typeof state !== 'object' || Array.isArray(state) ||
+            typeof state.window !== 'string' ||
+            !Number.isSafeInteger(state.revision) || state.revision < 0 ||
+            !Array.isArray(state.items) || state.items.length > 64 ||
+            !state.items.every(validItem) ||
+            typeof state.message !== 'string' || typeof state.opened !== 'boolean' ||
+            typeof state.notice !== 'boolean' ||
+            !Number.isSafeInteger(state.index) || state.index < 0 ||
+            typeof state.paused !== 'boolean' || typeof state.enabled !== 'boolean')
+            return null;
+        return state;
+    } catch {
+        return null;
+    }
+}
+
 function label(text, style, strength = 1) {
     // The Shell's CSS has no opacity property, so quieter text is set on the actor.
     const widget = new St.Label({text, style_class: style, x_expand: true,
@@ -64,7 +102,9 @@ export default class Belleprose extends Extension {
             Gio.DBusSignalFlags.NONE, (_bus, _sender, _path, _iface, _name, params) => {
                 if (!this._alive)
                     return;
-                const state = JSON.parse(params.deepUnpack()[0]);
+                const state = parseUpdate(params.deepUnpack()[0]);
+                if (!state)
+                    return;
                 if (!this._window || state.window !== this._token)
                     return;
                 if (state.revision !== this._state?.revision) {
