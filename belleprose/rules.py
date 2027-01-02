@@ -267,6 +267,32 @@ def _pronoun_i(m: re.Match) -> str | tuple[str, str] | None:
     return m[1] + m[2] + _case_like(m[3], expected), reason
 
 
+_HELPERS = {
+    "do", "does", "did", "can", "cannot", "could", "shall", "should", "will", "would",
+    "may", "might", "must", "let", "make", "help", "need", "dare",
+    "dont", "doesnt", "didnt", "cant", "couldnt", "shant", "shouldnt", "wont", "wouldnt",
+    "mightnt", "mustnt",
+}
+
+
+def _third_person(m: re.Match) -> tuple[str, str] | None:
+    """Agreement after he/she/it, without rewriting correct questions or compound subjects."""
+    before = m.string[: m.start()]
+    previous = re.search(r"([\w’'-]+)[ \t]+$", before)
+    word = previous[1].lower().replace("’", "'") if previous else ""
+    if word.replace("'", "") in _HELPERS:
+        return None
+    if word in {"or", "nor"}:
+        return None
+    if word == "and" and _COMPOUND.search(before[: previous.start()]):
+        return None
+    if m[3].lower() == "have":
+        expected, reason = "has", "Use 'has' with a singular third-person subject."
+    else:
+        expected, reason = "is", "Use 'is' with a singular third-person subject."
+    return m[1] + m[2] + _case_like(m[3], expected), reason
+
+
 # Words that start with the sound "you" take "a": a unicycle, a user, a utopia, a uranium mine.
 # "un-" before an i ("unironic", "unissued") and "us", "usher", "utter", "utmost" start with "uh".
 _YOU_SOUND = re.compile(
@@ -360,16 +386,8 @@ _RULES = (
         lambda m: m[1] + m[2] + _case_like(m[3], "were"),
         "Use 'were' with a plural subject.",
     ),
-    _r(
-        r"\b(he|she|it)(\s+)(have)\b",
-        lambda m: m[1] + m[2] + _case_like(m[3], "has"),
-        "Use 'has' with a singular third-person subject.",
-    ),
-    _r(
-        r"\b(he|she|it)(\s+)(are)\b",
-        lambda m: m[1] + m[2] + _case_like(m[3], "is"),
-        "Use 'is' with a singular third-person subject.",
-    ),
+    _r(r"\b(he|she|it)(\s+)(have)\b", _third_person, ""),
+    _r(r"\b(he|she|it)(\s+)(are)\b", _third_person, ""),
     # Repeated words, including across arbitrary whitespace.
     _r(r"(?<![\w-])(\w+)(\s+)\1\b(?![\w-])(\s+)?", _repeat, "Remove the repeated word."),
     # Articles.
