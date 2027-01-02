@@ -481,6 +481,14 @@ class Preferences(Adw.ApplicationWindow):
         search = Gtk.SearchEntry(placeholder_text="Search apps or enter an exact app ID")
         box.append(search)
         apps = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"])
+        apps.set_placeholder(
+            Gtk.Label(
+                label="No matching apps",
+                css_classes=["dim-label"],
+                margin_top=24,
+                margin_bottom=24,
+            )
+        )
         scroll = Gtk.ScrolledWindow(vexpand=True, child=apps, hscrollbar_policy=Gtk.PolicyType.NEVER)
         box.append(scroll)
         for info in sorted(Gio.AppInfo.get_all(), key=lambda i: i.get_display_name().casefold()):
