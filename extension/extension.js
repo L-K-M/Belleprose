@@ -41,6 +41,9 @@ export default class Belleprose extends Extension {
         this._timer = 0;
         this._sequence = 0;
         this._noticeOnly = false;
+        this._cardActor = null;
+        this._cardKey = null;
+        this._lines = [];
         this._signals = [
             [global.display, 'notify::focus-window', () => this._focus()],
             [Main.overview, 'showing', () => this._focus(true)],
@@ -65,31 +68,40 @@ export default class Belleprose extends Extension {
                 if (!this._alive)
                     return;
                 const state = JSON.parse(params.deepUnpack()[0]);
-                if (!this._window || state.window !== this._token)
-                    return;
-                if (state.revision !== this._state?.revision) {
-                    // After Ignore the service says where to continue.
-                    this._index = state.index ?? 0;
-                    this._open = state.opened;
-                    // A message without a model result is a notice: never mix it with Apply and Ignore.
-                    this._noticeOnly = !state.items.length || state.notice === true;
-                } else if (state.message !== this._state.message) {
-                    if (state.message) {
-                        this._open = state.opened;
-                        this._noticeOnly = state.notice === true || !state.items.length;
-                    } else {
-                        this._noticeOnly = false;
-                    }
-                }
-                this._state = state;
-                this._index = Math.min(this._index, Math.max(0, state.items.length - 1));
-                if (!state.items.length && !state.message)
-                    this._open = false;
-                this._draw();
+                this._accept(state);
             });
         this._watch = Gio.bus_watch_name(Gio.BusType.SESSION, BUS, Gio.BusNameWatcherFlags.AUTO_START,
             () => this._focus(), () => this._clear());
         this._focus();
+    }
+
+    _accept(state) {
+        if (!this._window || state.window !== this._token)
+            return;
+        if (state.revision !== this._state?.revision) {
+            // A fresh result should not interrupt a review already in progress. Explicit
+            // notices still take over, and an empty reset still closes the popup below.
+            const reviewing = this._open && !this._noticeOnly && state.items.length > 0 &&
+                !state.message && state.notice !== true;
+            this._index = reviewing
+                ? Math.min(this._index, state.items.length - 1)
+                : state.index ?? 0;
+            this._open = reviewing ? true : state.opened;
+            // A message without a model result is a notice: never mix it with Apply and Ignore.
+            this._noticeOnly = !state.items.length || state.notice === true;
+        } else if (state.message !== this._state.message) {
+            if (state.message) {
+                this._open = state.opened;
+                this._noticeOnly = state.notice === true || !state.items.length;
+            } else {
+                this._noticeOnly = false;
+            }
+        }
+        this._state = state;
+        this._index = Math.min(this._index, Math.max(0, state.items.length - 1));
+        if (!state.items.length && !state.message)
+            this._open = false;
+        this._draw();
     }
 
     _call(method, signature, args) {
@@ -192,6 +204,9 @@ export default class Belleprose extends Extension {
         for (const actor of this._actors)
             actor.destroy();
         this._actors = [];
+        this._lines = [];
+        this._cardActor = null;
+        this._cardKey = null;
     }
 
     _clear() {
@@ -209,13 +224,16 @@ export default class Belleprose extends Extension {
     }
 
     _draw() {
-        this._removeActors();
         if (!this._state || !this._window || this._window !== global.display.focus_window ||
-            Main.overview.visible || Main.sessionMode.isLocked)
+            Main.overview.visible || Main.sessionMode.isLocked) {
+            this._removeActors();
             return;
+        }
         const {items, message} = this._state;
-        if (!items.length && !message)
+        if (!items.length && !message) {
+            this._removeActors();
             return;
+        }
         const frame = this._window.get_frame_rect();
         const area = Main.layoutManager.getWorkAreaForMonitor(this._window.get_monitor());
         const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
@@ -243,6 +261,7 @@ export default class Belleprose extends Extension {
                 reactive: true, accessible_name: 'Review ' + item.old});
             line.connect('clicked', () => this._show(i));
             this._place(line, x - (hitWidth - lineWidth) / 2, y - (hitHeight - thickness) / 2);
+            this._lines.push(line);
             if (!this._noticeOnly && i === this._index)
                 anchor = {x, y, height};
             count++;
@@ -256,18 +275,44 @@ export default class Belleprose extends Extension {
         // As wide as its content, up to 366 px and the work area. "max-width" counts the content
         // only: the padding and border of .belleprose-sheet take 30 px.
         let room = Math.min(336 * scale, area.width - 46 * scale);
-        let card;
-        if (this._open) {
-            card = this._card(this._noticeOnly ? null : items[this._index],
-                this._noticeOnly ? message : '', items);
+        const item = this._open && !this._noticeOnly ? items[this._index] : null;
+        const content = item && {
+            old: item.old,
+            new: item.new,
+            reason: item.reason,
+            kind: item.kind,
+            options: item.options,
+            total: items.length,
+            applyAll: items.filter(other => other.sure).length > 1,
+        };
+        const cardKey = JSON.stringify([this._open, this._noticeOnly, message, room, content]);
+        const reuse = this._open && this._cardActor && this._cardKey === cardKey;
+        if (reuse) {
+            for (const line of this._lines)
+                line.destroy();
+            this._actors = this._actors.filter(actor => !this._lines.includes(actor));
+            this._lines = [];
         } else {
-            const accessibleName = message ? 'Show message' : items.length === 1
-                ? 'Review 1 suggestion' : `Review ${items.length} suggestions`;
-            card = new St.Button({label: message ? '!' : String(items.length),
-                style_class: 'belleprose-badge', reactive: true, accessible_name: accessibleName});
-            card.connect('clicked', () => this._action('review'));
+            this._removeActors();
         }
-        this._place(card, 0, 0);
+        let card;
+        if (reuse) {
+            card = this._cardActor;
+        } else {
+            if (this._open) {
+                card = this._card(item, this._noticeOnly ? message : '', items);
+                this._cardActor = card;
+                this._cardKey = cardKey;
+            } else {
+                const accessibleName = message ? 'Show message' : items.length === 1
+                    ? 'Review 1 suggestion' : `Review ${items.length} suggestions`;
+                card = new St.Button({label: message ? '!' : String(items.length),
+                    style_class: 'belleprose-badge', reactive: true, accessible_name: accessibleName});
+                card.connect('clicked', () => this._action('review'));
+            }
+        }
+        if (!reuse)
+            this._place(card, 0, 0);
         if (this._open) {
             // Large system text makes the buttons wider. They must not stick out of the card.
             const buttons = card.get_last_child().get_preferred_width(-1)[1];
@@ -286,7 +331,7 @@ export default class Belleprose extends Extension {
             ? y - (anchor?.height ?? 0) - height - 6 * scale : y + 7 * scale;
         card.set_position(Math.round(Math.max(area.x + 8, Math.min(x, right - width))),
             Math.round(Math.max(area.y + 8, Math.min(top, bottom - height))));
-        if (message && !message.endsWith('…') && this._open && this._noticeOnly) {
+        if (message && !message.endsWith('…') && this._open && this._noticeOnly && !this._timer) {
             this._timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 5500, () => {
                 this._timer = 0;
                 this._close();
