@@ -615,6 +615,25 @@ class Preferences(Adw.ApplicationWindow):
             raise ValueError("Enter the API key for this provider.")
         return prefs.validate()
 
+    def save_settings(self, prefs, key, forget):
+        """Commit settings without leaving a new credential for an unsaved provider."""
+        previous = self.saved
+        config.save(prefs)
+        try:
+            if key:
+                keyring(prefs, "store", key)
+            if forget:
+                keyring(previous, "clear")
+        except Exception:
+            try:
+                config.save(previous)
+            except (OSError, ValueError):
+                raise ValueError(
+                    "The keyring change failed and the previous settings could not be restored. "
+                    "Check Belleprose settings and your login keyring."
+                ) from None
+            raise
+
     def run(self, save, close=False):
         if self.busy and self.saving:
             return
@@ -654,11 +673,7 @@ class Preferences(Adw.ApplicationWindow):
             problem, notice = "", ""
             try:
                 if save:
-                    if key:
-                        keyring(prefs, "store", key)
-                    if forget:
-                        keyring(self.saved, "clear")
-                    config.save(prefs)
+                    self.save_settings(prefs, key, forget)
                     if prefs.enabled:
                         notice = extension_status(True)
                 else:
