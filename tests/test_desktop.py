@@ -6,6 +6,7 @@ from concurrent.futures import Future
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from belleprose import engine
 from belleprose.config import Settings
 from belleprose.engine import Snapshot
 from belleprose.types import Edit
@@ -19,6 +20,42 @@ except (ImportError, ValueError):
 
 @unittest.skipIf(A is None, "requires AT-SPI introspection")
 class DesktopTests(unittest.TestCase):
+    def test_manual_check_with_provider_off_runs_locally(self):
+        service = Service.__new__(Service)
+        service.settings = Settings(languages=())
+        service.snapshot = Snapshot("I has finished.", 0, 15, 2)
+        field = Mock()
+        field.snapshot.return_value = service.snapshot
+        service.field = Mock(return_value=field)
+        service.publish = Mock()
+        service.submit = Mock()
+        with patch("belleprose.service.keyring") as keyring:
+            service.ask("check")
+        keyring.assert_not_called()
+        service.publish.assert_called_once_with("Checking…", True)
+        name, job, manual = service.submit.call_args.args
+        self.assertEqual((name, manual), ("local", True))
+        self.assertEqual([(e.replacement, e.kind) for e in job()], [("I have", "grammar")])
+
+    def test_manual_local_result_opens_suggestions_or_clears_progress(self):
+        for text, expected in (
+            ("I has finished.", ""),
+            ("All done.", "No changes suggested."),
+        ):
+            with self.subTest(text=text):
+                service = Service.__new__(Service)
+                service.settings = Settings(languages=())
+                service.snapshot = Snapshot(text, 0, len(text), 0)
+                field = Mock()
+                field.snapshot.return_value = service.snapshot
+                service.field = Mock(return_value=field)
+                service.edits = []
+                service.publish = Mock()
+                future = Future()
+                future.set_result(engine.local(service.snapshot, service.settings, ()))
+                service.complete(0, "local", future, True)
+                service.publish.assert_called_once_with(expected, True)
+
     def test_missing_dictionary_does_not_disable_other_languages(self):
         from belleprose import service
 
