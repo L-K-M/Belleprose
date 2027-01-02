@@ -267,6 +267,23 @@ def _pronoun_i(m: re.Match) -> str | tuple[str, str] | None:
     return m[1] + m[2] + _case_like(m[3], expected), reason
 
 
+_THIRD_PERSON_SKIP = {
+    # After an auxiliary or causative, the base form remains: "Did he have it?",
+    # "Make it have a purpose". After a conjunction, the pronoun is part of a
+    # compound subject: "You and he are friends".
+    "do", "does", "did", "can", "could", "may", "might", "must", "shall",
+    "should", "will", "would", "let", "make", "and", "or", "nor",
+}
+
+
+def _third_person(m: re.Match, expected: str) -> str | None:
+    before = m.string[: m.start()]
+    previous = re.search(r"([\w'-]+)[ \t]+$", before)
+    if previous and previous[1].lower() in _THIRD_PERSON_SKIP:
+        return None
+    return m[1] + m[2] + _case_like(m[3], expected)
+
+
 # Words that start with the sound "you" take "a": a unicycle, a user, a utopia, a uranium mine.
 # "un-" before an i ("unironic", "unissued") and "us", "usher", "utter", "utmost" start with "uh".
 _YOU_SOUND = re.compile(
@@ -362,12 +379,12 @@ _RULES = (
     ),
     _r(
         r"\b(he|she|it)(\s+)(have)\b",
-        lambda m: m[1] + m[2] + _case_like(m[3], "has"),
+        lambda m: _third_person(m, "has"),
         "Use 'has' with a singular third-person subject.",
     ),
     _r(
         r"\b(he|she|it)(\s+)(are)\b",
-        lambda m: m[1] + m[2] + _case_like(m[3], "is"),
+        lambda m: _third_person(m, "is"),
         "Use 'is' with a singular third-person subject.",
     ),
     # Repeated words, including across arbitrary whitespace.

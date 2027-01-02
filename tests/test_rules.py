@@ -25,6 +25,24 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(corrected("he are late"), "he is late")
         self.assertEqual(corrected("we was early"), "we were early")
 
+    def test_third_person_skips_auxiliaries_and_compound_subjects(self):
+        for text in (
+            "Did he have it?",
+            "Does she have a car?",
+            "Can it have changed?",
+            "Will she have time?",
+            "May he have the last slice?",
+            "Let it have a purpose.",
+            "Make it have a chance.",
+            "You and he are friends.",
+            "He and she are ready.",
+            "Neither he nor she is late.",
+        ):
+            self.assertEqual(check(text), [], text)
+        self.assertEqual(corrected("He have a car."), "He has a car.")
+        self.assertEqual(corrected("She are late."), "She is late.")
+        self.assertEqual(corrected("I think he have it."), "I think he has it.")
+
     def test_case_is_preserved(self):
         self.assertEqual(corrected("I HAS finished"), "I HAVE finished")
         self.assertEqual(corrected("You Is right"), "You Are right")
