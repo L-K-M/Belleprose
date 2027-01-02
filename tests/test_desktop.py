@@ -50,9 +50,12 @@ class DesktopTests(unittest.TestCase):
                 field.snapshot.return_value = service.snapshot
                 service.field = Mock(return_value=field)
                 service.edits = []
+                service.ignored = []
+                service.revision = 0
                 service.publish = Mock()
                 future = Future()
                 future.set_result(engine.local(service.snapshot, service.settings, ()))
+                service.futures = {"local": future}
                 service.complete(0, "local", future, True)
                 service.publish.assert_called_once_with(expected, True)
 
