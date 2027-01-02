@@ -483,6 +483,7 @@ class Preferences(Adw.ApplicationWindow):
         apps = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"])
         scroll = Gtk.ScrolledWindow(vexpand=True, child=apps, hscrollbar_policy=Gtk.PolicyType.NEVER)
         box.append(scroll)
+        app_rows = []
         for info in sorted(Gio.AppInfo.get_all(), key=lambda i: i.get_display_name().casefold()):
             name = info.get_id()
             if not name or not info.should_show() or name in self.exceptions:
@@ -494,23 +495,46 @@ class Preferences(Adw.ApplicationWindow):
                 row.add_prefix(Gtk.Image(gicon=info.get_icon(), pixel_size=28))
             row.connect("activated", lambda _, item=name: self.exclude(item, True))
             apps.append(row)
-        apps.set_filter_func(
-            lambda row: (
-                search.get_text().casefold() in (row.get_title() + " " + row.get_subtitle()).casefold()
-            )
+            app_rows.append(row)
+        no_matches = Gtk.Label(
+            label="No installed apps match your search.",
+            wrap=True,
+            vexpand=True,
+            halign=Gtk.Align.CENTER,
+            valign=Gtk.Align.CENTER,
+            margin_start=24,
+            margin_end=24,
+            css_classes=["dim-label"],
         )
+        box.append(no_matches)
+
+        def row_matches(row):
+            return search.get_text().casefold() in (
+                row.get_title() + " " + row.get_subtitle()
+            ).casefold()
+
+        apps.set_filter_func(row_matches)
         exact = Gtk.Button(label="Exclude this exact name", sensitive=False)
         exact.connect("clicked", lambda *_: self.exclude(search.get_text(), True))
         box.append(exact)
 
         def filter_apps(*_):
+            matches = sum(row_matches(row) for row in app_rows)
             apps.invalidate_filter()
+            scroll.set_visible(bool(matches))
+            no_matches.set_label(
+                "No installed apps match your search."
+                if app_rows
+                else "No installed apps are available. Enter an exact app ID."
+            )
+            no_matches.set_visible(not matches)
             name = search.get_text().strip()
             # The button names what it will do, once there is something to exclude.
             exact.set_label(f"Exclude “{name}”" if name else "Exclude this exact name")
             exact.set_sensitive(bool(name))
 
         search.connect("search-changed", filter_apps)
+        filter_apps()
         self.show_dialog("Exclude an app", box)
         search.grab_focus()
 
