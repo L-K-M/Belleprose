@@ -25,6 +25,32 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(corrected("he are late"), "he is late")
         self.assertEqual(corrected("we was early"), "we were early")
 
+    def test_helper_verbs_take_the_bare_infinitive(self):
+        for text in (
+            "Did he have it?",
+            "Does she have a car?",
+            "Can he have one?",
+            "Can't he have one?",
+            "Can’t he have one?",
+            "Let it have time.",
+            "Make it have meaning.",
+            "Help it have meaning.",
+        ):
+            self.assertEqual(check(text), [], text)
+        self.assertEqual(corrected("He have a car"), "He has a car")
+        self.assertEqual(corrected("It are ready"), "It is ready")
+
+    def test_compound_subjects_with_third_person_pronouns_are_untouched(self):
+        for text in (
+            "You and he are friends.",
+            "You and she have a car.",
+            "Tom and it are ready.",
+            "My sister and she have a car.",
+        ):
+            self.assertEqual(check(text), [], text)
+        self.assertEqual(corrected("It works and he are happy"), "It works and he is happy")
+        self.assertEqual(corrected("Tom slept and she have a car"), "Tom slept and she has a car")
+
     def test_case_is_preserved(self):
         self.assertEqual(corrected("I HAS finished"), "I HAVE finished")
         self.assertEqual(corrected("You Is right"), "You Are right")
