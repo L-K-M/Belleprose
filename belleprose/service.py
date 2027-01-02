@@ -229,6 +229,19 @@ class Service:
             if pos >= snapshot.offset and self.original(pos, pos + len(word)) == word
         ]
         settings = self.settings
+        if manual == "local":
+            self.keep = []
+            self.changed = False
+            if not snapshot.text.strip():
+                self.publish("Nothing to check here.", True)
+                return
+            self.message, self.opened = "", True
+            # Even when the edits are unchanged, an explicit check asks the card to open.
+            self.revision += 1
+            self.display_key = None
+            self.remember()
+            self.submit("local", lambda: engine.local(snapshot, settings, dictionaries(settings.languages)))
+            return
         if manual:
             self.keep = []
             self.changed = False  # this check covers the last typing, so no automatic one follows
@@ -256,6 +269,10 @@ class Service:
         try:
             settings = self.settings
             if settings.provider == "off":
+                if action == "rewrite":
+                    raise ValueError(
+                        "Rewriting needs a language model. Choose one in Belleprose settings."
+                    )
                 raise ValueError("Choose a language model in Belleprose settings.")
             if self.field().snapshot() != self.snapshot:
                 raise ValueError(engine.STALE)
@@ -325,7 +342,10 @@ class Service:
         self.edits = self.edits[:8]
         self.remember()
         if name == "local":
-            self.publish(self.message, self.opened)  # a model check may still show its progress
+            if self.opened and not self.edits and not self.message:
+                self.publish("No local suggestions.", True)
+            else:
+                self.publish(self.message, self.opened)  # a model check may still show its progress
         else:
             self.publish("No changes suggested." if manual and not edits else "", manual)
 
@@ -368,7 +388,7 @@ class Service:
             return
         if command in ("check", "rewrite"):
             self.supersede()
-            self.check(command)
+            self.check("local" if command == "check" and self.settings.provider == "off" else command)
             return
         if revision != self.display_id:
             return
