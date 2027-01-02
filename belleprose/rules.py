@@ -267,6 +267,69 @@ def _pronoun_i(m: re.Match) -> str | tuple[str, str] | None:
     return m[1] + m[2] + _case_like(m[3], expected), reason
 
 
+# Verbs that open a clause without "that": "I think he have", "she said they was".
+_REPORTS = {"know", "knew", "say", "says", "said", "thought", "believe", "hope", "guess", "wish", "sure", "glad"}
+# "You" and "it" can also be the object of these words: "the task before you is hard".
+_OBJECT_TOO = {"after", "before", "as", "since"}
+# In a question the bare verb is correct: "did he have it?". So it is after the words below that:
+# "we insist that he have a seat".
+_AUXILIARY = re.compile(
+    r"(?:do|does|did|can|could|will|would|shall|should|may|might|must|had|wo|ca|sha)(?:n['’]?t)?$|cannot$|let$", re.I
+)
+_MANDATIVE = re.compile(
+    r"\b(?:recommend|suggest|insist|demand|requir|request|ask|propos|urg|order|prefer|advis|stipulat"
+    r"|essential|important|vital|crucial|necessary|imperative)[^.!?\n]*$",
+    re.I,
+)
+
+
+def _starts_clause(before: str, pronoun: str, verb: str) -> bool:
+    """Whether the pronoun that follows *before* is the whole subject of its clause.
+
+    In "the gift he gave you was nice" and "did he have it?" the verb belongs to other words.
+    "You" and "it" can be objects, so they count only where a clause clearly opens.
+    """
+    before = before.rstrip(" \t")
+    if not before or not (before[-1].isalnum() or before[-1] in "'’"):
+        return True  # the start of the text, a new line or punctuation
+    previous = re.search(r"[\w'’-]+$", before)
+    if previous is None:
+        return False
+    word = previous[0].lower()
+    earlier = before[: previous.start()].rstrip(" \t")
+    opens = not earlier or not (earlier[-1].isalnum() or earlier[-1] in "'’")
+    singular = pronoun in {"he", "she", "it"}
+    if word == "but" or (singular and word in {"and", "or", "nor"}):
+        return opens  # not "everyone but you is here" or "you and he are friends"
+    if word in {"and", "or", "nor"}:
+        return True  # "Tom and they was": plural, whatever comes before
+    if word in _OBJECT_TOO and pronoun in {"you", "it"}:
+        return opens
+    if verb in {"have", "don't"} and (
+        _AUXILIARY.match(word) or word in {"if", "whether", "lest"} or _MANDATIVE.search(before)
+    ):
+        return verb == "don't" and word == "if"  # "if it have" can be a subjunctive, "if it don't" not
+    if pronoun not in {"you", "it"}:
+        return True  # he, she, we and they are never objects
+    return word in _OPENERS or word in _REPORTS
+
+
+def _agree(expected: str):
+    def replace(m: re.Match) -> str | None:
+        if not _starts_clause(m.string[: m.start()], m[1].lower(), m[3].lower()):
+            return None
+        return m[1] + m[2] + _case_like(m[3], expected)
+
+    return replace
+
+
+def _do_not(m: re.Match) -> str | None:
+    if not _starts_clause(m.string[: m.start()], m[1].lower(), "don't"):
+        return None
+    mark = "’" if "’" in m[3] else "'"
+    return m[1] + m[2] + _case_like(m[3], "doesn" + mark + "t")
+
+
 # Words that start with the sound "you" take "a": a unicycle, a user, a utopia, a uranium mine.
 # "un-" before an i ("unironic", "unissued") and "us", "usher", "utter", "utmost" start with "uh".
 _YOU_SOUND = re.compile(
@@ -352,23 +415,28 @@ _RULES = (
     _r(r"\b(I)(\s+)(is|are|has)\b", _pronoun_i, ""),
     _r(
         r"\b(you|we|they)(\s+)(is)\b",
-        lambda m: m[1] + m[2] + _case_like(m[3], "are"),
+        _agree("are"),
         "Use 'are' with a plural subject.",
     ),
     _r(
         r"\b(you|we|they)(\s+)(was)\b",
-        lambda m: m[1] + m[2] + _case_like(m[3], "were"),
+        _agree("were"),
         "Use 'were' with a plural subject.",
     ),
     _r(
         r"\b(he|she|it)(\s+)(have)\b",
-        lambda m: m[1] + m[2] + _case_like(m[3], "has"),
+        _agree("has"),
         "Use 'has' with a singular third-person subject.",
     ),
     _r(
         r"\b(he|she|it)(\s+)(are)\b",
-        lambda m: m[1] + m[2] + _case_like(m[3], "is"),
+        _agree("is"),
         "Use 'is' with a singular third-person subject.",
+    ),
+    _r(
+        r"\b(he|she|it)(\s+)(don['’]?t)\b",
+        _do_not,
+        "Use 'doesn't' with a singular third-person subject.",
     ),
     # Repeated words, including across arbitrary whitespace.
     _r(r"(?<![\w-])(\w+)(\s+)\1\b(?![\w-])(\s+)?", _repeat, "Remove the repeated word."),
