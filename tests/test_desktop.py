@@ -228,6 +228,7 @@ class DesktopTests(unittest.TestCase):
         daemon.edits, daemon.originals, daemon.ignored, daemon.keep, daemon.hint = [], {}, [], [], None
         daemon.futures, daemon.timers, daemon.last_update = {}, {}, None
         daemon.message, daemon.opened = "", False
+        daemon.changed = False
         daemon.cancelled = threading.Event()
         daemon.submit, daemon.publish, daemon.reset = Mock(), Mock(), Mock()
         return daemon
@@ -431,3 +432,92 @@ class DesktopTests(unittest.TestCase):
         self.assertFalse(daemon.ignored)
         self.assertIsNone(daemon.snapshot)
         self.assertEqual(daemon.keep, [])
+
+    def test_caret_move_keeps_underlines_and_only_refreshes_geometry(self):
+        daemon = self.session("I has teh pen.")
+        edits = [
+            Edit(0, 5, "I have", "Agreement.", "model"),
+            Edit(6, 9, "the", "Spelling.", "grammar"),
+        ]
+        daemon.edits, daemon.originals = list(edits), dict(zip(edits, ("I has", "teh")))
+        daemon.reset, daemon.publish, daemon.later = Mock(), Mock(), Mock()
+        daemon.event(
+            SimpleNamespace(
+                source=daemon.node, type="object:text-caret-moved", detail1=3, detail2=0
+            )
+        )
+        self.assertEqual(daemon.edits, edits)
+        self.assertEqual(daemon.originals, dict(zip(edits, ("I has", "teh"))))
+        daemon.reset.assert_not_called()
+        daemon.publish.assert_called_once_with()
+        daemon.later.assert_called_once_with("read", 220, daemon.check)
+
+    def test_text_insert_shifts_edits_and_drops_overlaps(self):
+        daemon = self.session("I has teh pen.")
+        first = Edit(0, 5, "I have", "Agreement.", "model")
+        second = Edit(6, 9, "the", "Spelling.", "grammar")
+        third = Edit(10, 13, "pen", "Wrong word.", "model")
+        daemon.edits = [first, second, third]
+        daemon.originals = {first: "I has", second: "teh", third: "pen"}
+        daemon.ignored = [(6, "teh"), (10, "pen")]
+        daemon.publish, daemon.later = Mock(), Mock()
+        daemon.event(
+            SimpleNamespace(
+                source=daemon.node, type="object:text-changed:insert", detail1=2, detail2=1
+            )
+        )
+        self.assertEqual([(e.start, e.end, e.replacement) for e in daemon.edits],
+                         [(7, 10, "the"), (11, 14, "pen")])
+        self.assertEqual([daemon.originals[e] for e in daemon.edits], ["teh", "pen"])
+        self.assertEqual(daemon.ignored, [(7, "teh"), (11, "pen")])
+        self.assertEqual(daemon.revision, 2)
+        daemon.publish.assert_called_once_with()
+        daemon.later.assert_called_once_with("read", 380, daemon.check)
+
+    def test_text_delete_drops_overlaps_and_moves_later_edits(self):
+        daemon = self.session("I has teh pen.")
+        first = Edit(0, 5, "I have", "Agreement.", "model")
+        second = Edit(6, 9, "the", "Spelling.", "grammar")
+        third = Edit(10, 13, "pen", "Wrong word.", "model")
+        daemon.edits = [first, second, third]
+        daemon.originals = {first: "I has", second: "teh", third: "pen"}
+        daemon.ignored = [(0, "I"), (6, "teh"), (10, "pen")]
+        daemon.publish, daemon.later = Mock(), Mock()
+        daemon.event(
+            SimpleNamespace(
+                source=daemon.node, type="object:text-changed:delete", detail1=5, detail2=3
+            )
+        )
+        self.assertEqual([(e.start, e.end, e.replacement) for e in daemon.edits],
+                         [(0, 5, "I have"), (7, 10, "pen")])
+        self.assertEqual([daemon.originals[e] for e in daemon.edits], ["I has", "pen"])
+        self.assertEqual(daemon.ignored, [(0, "I"), (7, "pen")])
+
+    def test_unknown_text_change_clears_shifted_state(self):
+        daemon = self.session("I has teh pen.")
+        edit = Edit(6, 9, "the", "Spelling.", "grammar")
+        daemon.edits, daemon.originals, daemon.ignored = [edit], {edit: "teh"}, [(6, "teh")]
+        daemon.publish, daemon.later = Mock(), Mock()
+        daemon.event(
+            SimpleNamespace(
+                source=daemon.node, type="object:text-changed:replace", detail1=0, detail2=1
+            )
+        )
+        self.assertEqual((daemon.edits, daemon.originals, daemon.ignored), ([], {}, []))
+        daemon.publish.assert_called_once_with()
+
+    def test_publish_uses_remembered_word_after_an_insert(self):
+        import json
+
+        daemon = self.session("I has teh pen.")
+        edit = Edit(6, 9, "the", "Spelling.", "grammar")
+        daemon.edits, daemon.originals = [edit], {edit: "teh"}
+        daemon.shift_edits(True, 2, 1)
+        daemon.shell, daemon.window, daemon.bus = ":1.5", "5", Mock()
+        daemon.node, daemon.pid, daemon.paused = object(), 42, False
+        daemon.last_update = None
+        daemon.field().rect.return_value = None
+        with patch("belleprose.service.current_settings", return_value=daemon.settings):
+            Service.publish(daemon)
+        update = json.loads(daemon.bus.emit_signal.call_args.args[-1].unpack()[0])
+        self.assertEqual(update["items"][0]["old"], "teh")
