@@ -379,7 +379,12 @@ _RULES = (
         "Use the article that matches the following sound.",
     ),
     # Common misused phrases.
-    _r(r"\b(could|should|would|must|might)(\s+)(of)\b", "have", "Use 'have' after a modal verb.", 3),
+    _r(
+        r"\b(could|should|would|must|might)(\s+)(of)\b(?!\s+course\b)",
+        "have",
+        "Use 'have' after a modal verb.",
+        3,
+    ),
     _r(
         r"\b(have|has|had|having)(\s+)(" + _PARTICIPLE_RE + r")\b",
         _participle,
