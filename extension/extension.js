@@ -68,7 +68,7 @@ export default class Belleprose extends Extension {
                 if (!this._window || state.window !== this._token)
                     return;
                 if (state.revision !== this._state?.revision) {
-                    // After Ignore the service says where to continue.
+                    // The service says where to start or, after Ignore, where to continue.
                     this._index = state.index ?? 0;
                     this._open = state.opened;
                     // A message without a model result is a notice: never mix it with Apply and Ignore.
@@ -147,7 +147,8 @@ export default class Belleprose extends Extension {
                 this._draw();
                 return;
             }
-            this._show(this._open && !this._noticeOnly ? (this._index + 1) % this._state.items.length : 0);
+            this._show(this._open && !this._noticeOnly ? (this._index + 1) % this._state.items.length
+                : this._state.index ?? 0);
             return;
         }
         // A notice hides the suggestions, so there is nothing to apply or ignore.
