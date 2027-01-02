@@ -22,11 +22,11 @@ do not propose them again without a new reason:
 ## In review (2027-01-02)
 
 - #35 — sentence boundaries across common abbreviations and closing quotes (new entry 64).
-- #36 and #47 — helper verbs and compound subjects no longer cause false agreement edits
+- #36, #41 and #47 — helper verbs and compound subjects no longer cause false agreement edits
   (entry 59).
 - #38 — remove a whole accidental run of repeated words in one correction (new entry 65).
-- #39 — synchronise the Shell extension's integer version during release bumps (entry 55).
-- #40 — manual checks run locally when the model provider is Off (entry 10).
+- #39 and #49 — synchronise the Shell extension's integer version during release bumps (entry 55).
+- #40 and #66 — manual checks run locally when the model provider is Off (entry 10).
 - #50 — agreement rules leave questions, objects and compound subjects alone (entry 59).
 - #51 — letter names such as "Plan A" (entry 60), smileys, shortcodes, "must of course" and French
   spacing before ! ? ; : survive the offline rules.
@@ -35,18 +35,25 @@ do not propose them again without a new reason:
 - #58 — an icon in the top bar while checking is paused (entry 12, part of entry 49).
 - #59 — underlines stay during caret moves, typing and Apply (entry 46); reading order (entry 6).
 - #60 — the card fades and grows in from its word.
-- #37 and #68 — auxiliary verbs, compound subjects and letter labels no longer cause false
+- #37, #41, #51 and #68 — auxiliary verbs, compound subjects and letter labels no longer cause false
   agreement/article edits; single-quoted examples are protected and inline backticks no longer
   span lines (entry 35, former 59–60).
 - #52 and #72 — malformed Shell updates leave the current card untouched, wide alternative
   lists stack inside the scroll view, and selection follows the Shell accent (entries 37 and
   62, part of 66).
-- #64 — model corrections respect always-ignored words and phrases (former entry 61).
+- #64 and #86 — model corrections respect always-ignored words and phrases (former entry 61).
 - #45 — modal + “of course” phrases are no longer rewritten (new entry 74).
 - #65 — the app-exclusion picker has a no-match empty state (entry 38).
 - #67 — the model picker follows increased GTK text scaling (entry 18).
 - #75 — spelling alternatives announce their Apply action to assistive technology (new entry 76).
 - #76 — “wont” remains an adjective after a form of be (new entry 75).
+- #42 — settings and keyring changes roll back together when credential saving or removal fails
+  (entry 14).
+- #55 — icon-only settings controls have explicit accessible names (new entry 77).
+- #74 — unchanged review cards survive anchor movement and fresh non-notice results without losing
+  scroll position (entry 4).
+- #82 — same-field caret and selection moves keep existing marks visible during the delayed read
+  (entry 46, complementing #59).
 
 ## Performance
 
@@ -74,7 +81,8 @@ do not propose them again without a new reason:
 4. **Extension redraws everything on window moves** — `extension/extension.js` `_draw()`
    destroys and rebuilds all actors on every `Update` and on every window
    `position-changed`/`size-changed`. Suggested fix: during window moves, reposition the
-   existing actors instead of rebuilding them.
+   existing actors instead of rebuilding them. **In review:** #74 reuses an unchanged open
+   card and preserves its scroll position; underline actors are still rebuilt.
 
 ## UX and features
 
@@ -106,6 +114,9 @@ numbers above are cross-referenced rather than repeated; nothing above was remov
     “Remove saved key” currently clears the old credential before saving, so a failed save
     can leave the previous provider configured without its key. Design rollback across the
     settings file and keyring, and coordinate this with the dictionary-install preferences work.
+    **In review:** #42 writes settings first and restores the previous settings when the keyring
+    operation fails; its preferences changes still need to be combined with the dictionary-install
+    work before merge.
 16. **Redundant empty publishes (trivial)** — `Service.publish()` sets
     `last_update = None` for payloads without items or message, so identical empty
     updates are re-emitted. Harmless; tidy-up only.
@@ -290,6 +301,12 @@ turned out to duplicate concurrent work are cross-referenced there rather than r
   a yellow system accent, 2× text and four long alternatives in the scrollable stacked layout.
   Scrolling to and applying the last controlled alternative, Shell 49/51, high-contrast themes,
   physical multi-monitor layouts and live providers remain unverified.
+- The Step 5.2 branches passed Fedora 44 with no skips: 136 tests each for #41, #42 and #49, 133
+  for #55, 135 for #66, 132 for #74, 138 for #82 and 134 for #86. Headless GNOME Shell 50 checks
+  covered the local manual-check fallback, a long card scrolled to offset 1133 across anchor and
+  revision updates, and seven caret moves with zero empty redraws. The rendered cards and settings
+  were inspected. Real keyrings, live providers, Shell 49/51, high-contrast themes, screen readers
+  and physical multi-monitor layouts remain unverified.
 
 ## Additional findings (glm-5-4 review)
 
@@ -461,6 +478,22 @@ under “In review” above; duplicates of earlier entries are cross-referenced 
     notice, and define what happens when the file becomes readable again. This was confirmed in
     code but not reproduced with a live file failure. Related: entry 50 should surface the same
     settings/field verdict instead of leaving the user to infer why checking stopped.
+
+## Step 5.2 findings (2027-01-02)
+
+77. **Icon-only settings controls lack accessible names** — the app-removal and
+    ignored-word-removal buttons in `preferences.py`, the model reload button in
+    `model_picker.py`, and the main-menu button use tooltips without explicit GTK accessible
+    labels. Give each a concise action name including its target (“Stop excluding Text Editor”,
+    “Stop ignoring Teh”, “Reload models”, “Main menu”). Verify the GTK accessible properties;
+    a screenshot cannot prove screen-reader output. **In review:** #55.
+
+78. **Apply all has no recovery path after a partial host edit** — `engine.apply_all()` stops
+    when a verified replacement fails and reports “Changed n of m places”, but the popup closes
+    and the document may genuinely be partly changed. AT-SPI cannot promise a transaction. Keep
+    the field and changed range visible, offer a fresh check and explain that the host editor's
+    Undo can revert the partial batch. A Belleprose Undo-all action should wait for the verified
+    single-edit Undo design in entry 5; never blindly reverse edits after an uncertain operation.
 
 ## Additional findings (deepseek-4-1-flash-1 review, 2027-01-02)
 
