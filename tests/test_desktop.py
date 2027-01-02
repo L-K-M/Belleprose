@@ -228,6 +228,7 @@ class DesktopTests(unittest.TestCase):
         daemon.edits, daemon.originals, daemon.ignored, daemon.keep, daemon.hint = [], {}, [], [], None
         daemon.futures, daemon.timers, daemon.last_update = {}, {}, None
         daemon.message, daemon.opened = "", False
+        daemon.caret, daemon.asked, daemon.drawn, daemon.changed = len(text), None, 0, False
         daemon.cancelled = threading.Event()
         daemon.submit, daemon.publish, daemon.reset = Mock(), Mock(), Mock()
         return daemon
@@ -322,7 +323,9 @@ class DesktopTests(unittest.TestCase):
         daemon.reset = lambda **options: Service.reset(daemon, **options)
         with patch("belleprose.service.engine.apply"):
             daemon.action("apply", 7, 0)
-        self.assertEqual(daemon.edits, [])
+        # The other suggestion stays on screen; the text events of the change will move it.
+        self.assertEqual(daemon.edits, [second])
+        self.assertEqual(daemon.display_id, 8)  # a second Apply from the old popup does nothing
         self.assertEqual([(e.start, e.end, word) for e, word in daemon.keep], [(11, 14, "pen")])
         # An ignored word inside the applied span is gone; the others move past it.
         self.assertEqual(daemon.ignored, [(7, "teh"), (16, "And")])
@@ -367,19 +370,21 @@ class DesktopTests(unittest.TestCase):
     def spelled(self):
         daemon = self.session("I repor x")
         daemon.edits = [Edit(2, 7, "report", "Check the spelling.", "spelling", ("repo", "roper"))]
+        daemon.remember()
         daemon.later = Mock()
         return daemon
 
     def test_apply_takes_the_chosen_alternative_spelling(self):
-        daemon = self.spelled()
-        with patch("belleprose.service.engine.apply") as apply:
-            daemon.action("apply:2", 7, 0)
-            self.assertEqual(apply.call_args.args[2].replacement, "roper")
-            # Out of range or not a number: the first suggestion.
-            for command in ("apply:9", "apply:x", "apply:0", "apply"):
+        # Out of range or not a number: the first suggestion.
+        for command, word in (
+            ("apply:2", "roper"), ("apply:9", "report"), ("apply:x", "report"), ("apply:0", "report"),
+            ("apply", "report"),
+        ):
+            daemon = self.spelled()
+            with patch("belleprose.service.engine.apply") as apply:
                 daemon.action(command, 7, 0)
-                self.assertEqual(apply.call_args.args[2].replacement, "report")
-            self.assertEqual(apply.call_count, 5)
+                daemon.action(command, 7, 0)  # the popup is out of date after the first click
+            self.assertEqual([call.args[2].replacement for call in apply.call_args_list], [word])
 
     def test_apply_all_leaves_distant_guesses_and_moves_ignored_words(self):
         daemon = self.session("I has kubernetes teh pen.")
@@ -392,8 +397,9 @@ class DesktopTests(unittest.TestCase):
             daemon.action("apply_all", 7, 0)
         self.assertEqual([e.replacement for e in apply_all.call_args.args[2]], ["the", "I have"])
         self.assertEqual(daemon.ignored, [(22, "pen")])
-        daemon.reset.assert_called_once_with()
-        daemon.later.assert_called_once_with("read", 300, daemon.check)
+        self.assertEqual(daemon.edits, [guess])
+        daemon.reset.assert_not_called()
+        daemon.later.assert_any_call("read", 300, daemon.check)
 
     def test_failed_apply_all_says_how_far_it_came(self):
         daemon = self.session()
@@ -415,6 +421,90 @@ class DesktopTests(unittest.TestCase):
             Service.publish(daemon)
         update = json.loads(daemon.bus.emit_signal.call_args.args[-1].unpack()[0])
         self.assertEqual(update["items"][0]["options"], ["repo", "roper"])
+
+    def marked(self):
+        """A daemon that shows three suggestions in reading order."""
+        daemon = self.session("I has teh smal pen.")
+        daemon.edits = [
+            Edit(0, 5, "I have", "", "grammar"),
+            Edit(6, 9, "the", "", "spelling"),
+            Edit(10, 14, "small", "", "spelling"),
+        ]
+        daemon.remember()
+        daemon.later = Mock()
+        return daemon
+
+    def happened(self, daemon, kind, start, length=0):
+        daemon.event(
+            SimpleNamespace(source=daemon.node, type="object:" + kind, detail1=start, detail2=length)
+        )
+
+    def test_moving_the_caret_keeps_the_suggestions(self):
+        daemon = self.marked()
+        edits, revision = list(daemon.edits), daemon.revision
+        daemon.message, daemon.opened = "Checking…", True
+        self.happened(daemon, "text-caret-moved", 8)
+        self.assertEqual(daemon.edits, edits)
+        self.assertEqual(daemon.caret, 8)
+        self.assertEqual(daemon.revision, revision + 1)  # work in flight is out of date
+        daemon.reset.assert_not_called()
+        daemon.publish.assert_called_once_with("", False)  # the popup closes
+        daemon.later.assert_called_once_with("read", 220, daemon.check)
+
+    def test_typing_moves_later_suggestions_and_drops_the_touched_one(self):
+        daemon = self.marked()
+        self.happened(daemon, "text-changed:insert", 9, 3)
+        self.assertEqual([(e.start, e.end) for e in daemon.edits], [(0, 5), (13, 17)])
+        self.assertEqual(daemon.originals[daemon.edits[1]], "smal")
+        self.happened(daemon, "text-changed:delete:system", 7, 5)
+        self.assertEqual([(e.start, e.end) for e in daemon.edits], [(0, 5), (8, 12)])
+        # The caret event that follows a letter must not shorten the pause.
+        self.happened(daemon, "text-caret-moved", 7)
+        self.assertEqual(daemon.later.call_args.args, ("read", 380, daemon.check))
+
+    def test_key_repeat_does_not_ask_for_positions_every_time(self):
+        daemon = self.marked()
+        for caret in range(5):
+            self.happened(daemon, "text-caret-moved", caret)
+        daemon.publish.assert_called_once()
+        self.assertIn("draw", [call.args[0] for call in daemon.later.call_args_list])
+
+    def test_a_local_check_replaces_older_offline_suggestions(self):
+        daemon = self.marked()
+        daemon.edits.append(Edit(15, 18, "pin", "", "model"))
+        future = Future()
+        future.set_result([Edit(6, 9, "the", "", "spelling")])
+        daemon.futures["local"] = future
+        daemon.complete(1, "local", future, False)
+        self.assertEqual([e.start for e in daemon.edits], [6, 15])
+
+    def test_a_model_check_replaces_its_earlier_answer_for_the_passage(self):
+        daemon = self.session("One bad. Two bad.")
+        daemon.edits = [Edit(4, 7, "good", "", "model"), Edit(13, 16, "good", "", "model")]
+        daemon.asked = 0, 8
+        future = Future()
+        future.set_result([])
+        daemon.futures["model"] = future
+        daemon.complete(1, "model", future, False)
+        self.assertEqual([e.start for e in daemon.edits], [13])
+
+    def test_suggestions_come_in_reading_order_and_start_at_the_caret(self):
+        import json
+
+        daemon = self.marked()
+        daemon.shell, daemon.window, daemon.bus, daemon.pid = ":1.5", "5", Mock(), 42
+        daemon.paused, daemon.caret = False, 9
+        daemon.field().rect.return_value = None
+
+        def sent():
+            Service.publish(daemon)
+            return json.loads(daemon.bus.emit_signal.call_args.args[-1].unpack()[0])
+
+        update = sent()
+        self.assertEqual([item["old"] for item in update["items"]], ["I has", "teh", "smal"])
+        self.assertEqual(update["index"], 1)
+        daemon.hint = 2  # after Ignore
+        self.assertEqual(sent()["index"], 2)
 
     def test_focus_loss_clears_session(self):
         daemon = Service.__new__(Service)

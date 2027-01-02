@@ -74,7 +74,10 @@ class Service:
         self.edits = []
         self.originals = {}  # the field text each edit marks, to recognise it again after an edit
         self.keep = []  # suggestions that Apply left behind, for the next check to bring back
-        self.hint = None  # where the popup should continue after Ignore
+        self.hint = None  # where the popup continues after Ignore, or starts after a model check
+        self.caret = 0  # from the last event or snapshot: the popup starts at the closest suggestion
+        self.asked = None  # the range that the running model check covers
+        self.drawn = 0  # when settle() last sent the suggestions to the Shell
         self.message, self.opened = "", False
         self.changed = False
         self.ignored = []
@@ -174,13 +177,61 @@ class Service:
         self.changed = changed
         self.edits = []
         self.originals = {}
-        self.hint = None
+        self.hint = self.asked = None
         self.message, self.opened = "", False
         if self.node is None:
             self.ignored.clear()
             self.keep.clear()
         if self.last_update:
             self.publish()
+
+    def settle(self, event, typed):
+        """Keep the underlines while the caret moves or the text changes, until the next check.
+
+        A change moves the suggestions behind it and drops those it touches. check() compares the
+        rest with the text, and Apply does so again, so a wrong event can never change a wrong word.
+        """
+        self.cancel()
+        self.hint = self.asked = None
+        self.message, self.opened = "", False
+        start, length = event.detail1, event.detail2
+        if typed:
+            removed = length if ":delete" in event.type else 0
+            delta = -length if removed else length
+            kept = {}
+            for edit, text in self.originals.items():
+                if edit.end < start:
+                    kept[edit] = text
+                elif edit.start > start + removed:
+                    kept[engine.shift(edit, delta)] = text
+            self.originals, self.edits = kept, list(kept)
+            self.changed = True
+            self.caret = start if removed else start + length
+        elif ":text-caret-moved" in event.type:
+            self.caret = start
+        # Ask the application for the new positions at most every 80 ms, also during key repeat.
+        due = self.drawn + 80 - GLib.get_monotonic_time() // 1000
+        if due > 0 and self.edits:
+            self.later("draw", due, self.draw)
+        else:
+            self.draw()
+
+    def draw(self):
+        self.drawn = GLib.get_monotonic_time() // 1000
+        if self.edits or self.last_update:
+            self.publish(self.message, self.opened)
+
+    def applied(self, edits):
+        """Take the applied edits off the screen; the text events of the change move the others."""
+        self.cancel()
+        self.display_id += 1  # the popup still shows the old list until draw()
+        self.hint = self.asked = None
+        self.message, self.opened = "", False
+        self.edits = [e for e in self.edits if e not in edits]
+        self.remember()
+        self.drawn = GLib.get_monotonic_time() // 1000
+        self.later("draw", 80, self.draw)
+        self.later("read", 300, self.check)
 
     def event(self, event, *_):
         if not self.listening:
@@ -191,7 +242,8 @@ class Service:
                 self.node = None
                 self.reset()
             return
-        if self.node != node:
+        same = self.node == node
+        if not same:
             if not kind.endswith(":focused") and self.node is not None:
                 return
             self.node = node
@@ -199,8 +251,12 @@ class Service:
             self.keep.clear()
             self.changed = False
         typed = kind.startswith("object:text-changed")
-        self.reset(changed=typed or self.changed)
-        self.later("read", 380 if typed else 220, self.check)
+        if same and self.edits and not kind.endswith(":focused"):
+            self.settle(event, typed)
+        else:
+            self.reset(changed=typed or self.changed)
+        # A typed letter also moves the caret. That must not shorten the pause.
+        self.later("read", 380 if self.changed else 220, self.check)
 
     def field(self):
         if not self.node or not self.listening or not self.pid or current_settings() != self.settings:
@@ -217,6 +273,7 @@ class Service:
                 self.publish("Click in an editable, non-private text field and try again.", True)
             return
         previous, self.snapshot = self.snapshot, snapshot
+        self.caret = snapshot.caret
         # A model check keeps the suggestions on screen, but only those that still mark the same words.
         self.edits = [
             e
@@ -235,6 +292,7 @@ class Service:
             self.ask(manual)
             return
         if not snapshot.text.strip():
+            self.draw()  # the last suggestions may have gone with the text
             return
         # Model suggestions cannot be recomputed offline, so Apply hands them on at their new positions.
         self.edits = engine.merge(self.edits, [
@@ -249,6 +307,8 @@ class Service:
 
     def original(self, start, end):
         offset = self.snapshot.offset
+        if start < offset:
+            return ""  # outside the window around the caret
         return self.snapshot.text[start - offset : end - offset]
 
     def ask(self, action):
@@ -282,6 +342,7 @@ class Service:
 
         if manual:
             self.publish("Checking…" if action == "check" else "Rewriting…", True)
+        self.asked = offset, offset + len(text)
         self.submit("model", query, manual)
 
     def submit(self, name, job, manual=False):
@@ -307,22 +368,25 @@ class Service:
                 error = str(exc) if type(exc) is ValueError else "Couldn’t check this text. Try again."
                 self.publish(error, manual)
             return
-        if manual:
-            # What the model found leads. Offline suggestions follow where they do not overlap.
-            others = [
-                e for e in self.edits if not any(p.start < e.end and e.start < p.end for p in edits)
-            ]
-            self.edits = edits + sorted(others, key=lambda e: abs(e.end - self.snapshot.caret))
-        elif name == "local":
-            self.edits = engine.merge(self.edits, edits)
+        if name == "local":
+            # The check covered the whole window, so older offline suggestions are out of date.
+            self.edits = engine.merge([e for e in self.edits if e.kind in ("model", "rewrite")], edits)
         else:
-            self.edits = engine.merge(edits, self.edits)
+            # The same goes for what the model said earlier about this passage.
+            start, end = self.asked or (0, 0)
+            self.edits = engine.merge(edits, [
+                e for e in self.edits
+                if e.kind not in ("model", "rewrite") or e.end <= start or e.start >= end
+            ])
         self.edits = [
             e for e in self.edits if (e.start, self.original(e.start, e.end)) not in self.ignored
         ]
-        if not manual:
-            self.edits = sorted(self.edits, key=lambda e: abs(e.end - self.snapshot.caret))[:8]
-        self.edits = self.edits[:8]
+        # Keep the closest eight, after what the user asked the model for, and show them in reading order.
+        found = set(edits) if manual else set()
+        closest = sorted(self.edits, key=lambda e: (e not in found, abs(e.end - self.snapshot.caret)))
+        self.edits = sorted(closest[:8], key=lambda e: e.start)
+        if manual:
+            self.hint = next((i for i, e in enumerate(self.edits) if e in found), None)
         self.remember()
         if name == "local":
             self.publish(self.message, self.opened)  # a model check may still show its progress
@@ -393,8 +457,7 @@ class Service:
                 return
             self.keep = engine.remaining(self.edits, index, lambda e: self.original(e.start, e.end), edit)
             self.ignored = engine.shifted(self.ignored, edit)
-            self.reset()
-            self.later("read", 300, self.check)
+            self.applied([self.edits[index]])
         elif command == "apply_all":
             # Distant guesses stay marked for a look: the word may well be a name.
             edits = [e for e in self.edits if e.sure]
@@ -406,8 +469,7 @@ class Service:
                 return
             for edit in sorted(edits, key=lambda e: e.start, reverse=True):
                 self.ignored = engine.shifted(self.ignored, edit)
-            self.reset()
-            self.later("read", 300, self.check)
+            self.applied(edits)
 
     def refresh(self):
         prefs = current_settings()
@@ -418,10 +480,16 @@ class Service:
             self.listen()
             self.reset()
             self.publish()
-        if self.edits:
+        if self.edits and "read" in self.timers:
+            self.draw()  # the next check is about to compare the text; only follow a scrolling view
+        elif self.edits:
             try:
                 if self.field().snapshot() != self.snapshot:
-                    self.reset()
+                    # The application sent no event, or it is still on its way.
+                    self.cancel()
+                    self.hint = self.asked = None
+                    self.message, self.opened = "", False
+                    self.check()
                 else:
                     self.publish(self.message, self.opened)
             except (ValueError, GLib.Error, RuntimeError):
@@ -442,7 +510,7 @@ class Service:
             for e in self.edits:
                 items.append(
                     dict(
-                        old=self.original(e.start, e.end),
+                        old=self.originals[e],
                         new=e.replacement,
                         reason=e.reason,
                         kind=e.kind,
@@ -456,6 +524,10 @@ class Service:
         if fresh:
             self.display_id += 1
             self.display_key = key
+        # Ignore and a model check say where to continue. Otherwise the closest suggestion comes first.
+        index = self.hint
+        if index is None:
+            index = min(range(len(items)), key=lambda i: abs(self.edits[i].end - self.caret), default=0)
         payload = json.dumps(
             dict(
                 window=self.window,
@@ -463,15 +535,13 @@ class Service:
                 items=items,
                 message=message,
                 opened=opened,
-                index=self.hint or 0,
+                index=index,
                 # An open popup that carries a message is a notice, never a suggestion with Apply and Ignore.
                 notice=bool(opened and message),
                 paused=self.paused,
                 enabled=self.settings.enabled,
             )
         )
-        if fresh:
-            self.hint = None  # the position is sent once, with the revision it belongs to
         if payload != self.last_update:
             self.bus.emit_signal(self.shell, PATH, BUS, "Update", GLib.Variant("(s)", (payload,)))
             self.last_update = payload if items or message else None
