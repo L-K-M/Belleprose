@@ -232,6 +232,18 @@ class DesktopTests(unittest.TestCase):
         daemon.submit, daemon.publish, daemon.reset = Mock(), Mock(), Mock()
         return daemon
 
+    def test_a_new_window_learns_that_checking_is_paused(self):
+        daemon = self.session()
+        daemon.shell, daemon.listen = ":1.5", Mock()
+        params = Mock()
+        params.unpack.return_value = ("9", 42, "notes")
+        daemon.node, daemon.paused = None, False
+        daemon.invoke(None, ":1.5", None, None, "Window", params, Mock())
+        daemon.publish.assert_not_called()
+        daemon.paused = True
+        daemon.invoke(None, ":1.5", None, None, "Window", params, Mock())
+        daemon.publish.assert_called_once_with()
+
     def test_model_check_keeps_offline_suggestions(self):
         daemon = self.session()
         local = Edit(6, 9, "the", "Fix the misspelling 'teh'.", "grammar")
