@@ -311,9 +311,9 @@ def _contraction(m: re.Match) -> str | None:
     # "IM" is also instant messaging. The pronoun follows a start, punctuation or other capitals.
     if m[0] == "IM" and re.search(r"[a-z]\s*$", m.string[: m.start()]):
         return None  # "ping me on IM"
-    possessive = r"\b(?:his|her|its|their|my|our|your)\s+$"
-    if m[0].lower() == "wont" and re.search(possessive, m.string[: m.start()], re.I):
-        return None  # "as is his wont": a habit, not "will not"
+    habit = r"\b(?:his|her|its|their|my|our|your|am|is|are|was|were|be|been|being)\s+$"
+    if m[0].lower() == "wont" and re.search(habit, m.string[: m.start()], re.I):
+        return None  # "his wont", "was wont to": a habit, not "will not"
     return _case_like(m[0], _CONTRACTIONS[m[0].lower()])
 
 
