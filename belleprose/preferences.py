@@ -71,6 +71,20 @@ def action(title, callback, **kwargs):
     return row
 
 
+def save_preferences(prefs, key="", *, forget=None):
+    """Write settings before touching credentials, restoring them if the keyring fails."""
+    previous = config.snapshot()
+    config.save(prefs)
+    try:
+        if key:
+            keyring(prefs, "store", key)
+        if forget is not None:
+            keyring(forget, "clear")
+    except Exception:
+        config.restore(previous)
+        raise
+
+
 def extension_status(enable=False):
     try:
 
@@ -654,11 +668,7 @@ class Preferences(Adw.ApplicationWindow):
             problem, notice = "", ""
             try:
                 if save:
-                    if key:
-                        keyring(prefs, "store", key)
-                    if forget:
-                        keyring(self.saved, "clear")
-                    config.save(prefs)
+                    save_preferences(prefs, key, forget=self.saved if forget else None)
                     if prefs.enabled:
                         notice = extension_status(True)
                 else:

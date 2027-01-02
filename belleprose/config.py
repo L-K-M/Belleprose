@@ -186,11 +186,30 @@ def load(*, legacy=False):
 
 def save(settings):
     settings.validate()
+    _replace(json.dumps(asdict(settings), indent=2).encode("utf-8"))
+
+
+def _replace(data):
     PATH.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=PATH.parent, mode="w", encoding="utf-8", delete=False) as file:
+    with tempfile.NamedTemporaryFile(dir=PATH.parent, mode="wb", delete=False) as file:
         try:
-            json.dump(asdict(settings), file, indent=2)
+            file.write(data)
             file.flush()
             os.replace(file.name, PATH)
         finally:
             Path(file.name).unlink(missing_ok=True)
+
+
+def snapshot():
+    """Exact file contents for rolling back a multi-step settings save."""
+    try:
+        return PATH.read_bytes()
+    except FileNotFoundError:
+        return None
+
+
+def restore(data):
+    if data is None:
+        PATH.unlink(missing_ok=True)
+    else:
+        _replace(data)
