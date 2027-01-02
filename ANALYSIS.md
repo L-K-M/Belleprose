@@ -54,6 +54,19 @@ do not propose them again without a new reason:
   scroll position (entry 4).
 - #82 — same-field caret and selection moves keep existing marks visible during the delayed read
   (entry 46, complementing #59).
+- #43 — independent guards for auxiliary verbs, compound subjects and capital-A labels (former
+  entries 59–60). This overlaps #36, #37, #41, #47, #51 and #68; retain the strongest combined
+  regression set rather than assuming the implementations are identical.
+- #56 — verified deletion-only model corrections and a `Delete` card proposal (entry 32).
+- #61 — cancellation checks after send, headers, body and JSON decoding (entry 33). Active socket
+  and keyring cancellation remain open.
+- #70 — pause survives unrelated settings saves and has a persistent badge with Resume (entry 12,
+  part of 49; new entry 79). Its indicator overlaps #58 but uses different placement and behavior.
+- #78 — model corrections respect ignored words and Unicode case folding preserves original offsets
+  (former entry 61; new entry 80). Model filtering overlaps #57, #64 and #86.
+- #80 — dedicated simplified 16–32 px quill artwork and reproducible exports (entry 41).
+- #85 — independent Shell integer-version synchronization (entry 55), overlapping #39 and #49.
+- #89 — no AT-SPI event registration with no window or for an excluded app (new entry 81).
 
 ## Performance
 
@@ -178,13 +191,18 @@ turned out to duplicate concurrent work are cross-referenced there rather than r
     even a correct “remove this extra word/punctuation” model edit is impossible. The
     insert-before-delete invariant is valuable, so do not simply allow empty replacements:
     design a separate deletion-only path that verifies the exact target, deletes once and
-    verifies the result, with tests for refused/truncated host edits.
+    verifies the result, with tests for refused/truncated host edits. **In review:** #56 accepts
+    only a truly empty replacement, keeps insert-before-delete for replacements, handles Apply all
+    and caret movement, and shows `Delete` in the card. Refused, truncated and delayed-cache tests
+    pass; a synthetic card capture was inspected, but no live provider was used.
 33. **In-flight model work is not cancellable** — `model.send()` checks cancellation only
     before the request. Because the service has one model worker, a stale network request
     can block newer requests until the 25 s timeout (and a keyring call can block longer).
     Introduce generation-aware cancellation that closes the active connection, or use a
     cancellable HTTP client; at minimum check cancellation again before parsing/using a
-    response.
+    response. **In review:** #61 adds deterministic checks after sending, headers, body reads and
+    JSON decoding, and suppresses stale network errors. It deliberately does not claim to interrupt
+    an already-blocked socket call or a keyring lookup; those remain open.
 34. **Suggestion limits are silent** — the spelling scan stops after 12 suggestions and
     `Service.complete()` keeps only the 8 nearest edits. Users cannot tell whether more
     issues exist. Carry `total`/`truncated` metadata in the update payload and show a
@@ -219,7 +237,9 @@ turned out to duplicate concurrent work are cross-referenced there rather than r
 41. **Small application icons are illegible** — the detailed quill artwork collapses into
     a pale-green blob at 16–32 px. Create simplified small-size assets with a stronger
     silhouette, less border/filigree and verified contrast in Activities; do not simply
-    downscale the large artwork.
+    downscale the large artwork. **In review:** #80 adds a flat dedicated SVG and new 16/24/32 px
+    PNGs, separate export instructions, and size/RGBA tests. Native-size and nearest-neighbor
+    captures were inspected; Activities, high-contrast themes and physical displays remain unverified.
 42. **Investigate AT-SPI object identity before changing it** — `Service.event()` compares
     Python wrapper objects. If pyatspi can create distinct wrappers for one accessible,
     typing may reset field state unnecessarily; if wrappers are stable, the current code is
@@ -228,7 +248,9 @@ turned out to duplicate concurrent work are cross-referenced there rather than r
     words most likely to be absent from dictionaries and to repeat. A bounded per-settings
     memoization layer for dictionary `check`/`suggest` would reduce Hunspell work,
     especially because caret movement rescans text. It must invalidate whenever selected
-    dictionaries or settings change.
+    dictionaries or settings change. A bounded cache local to one `engine.local()` call is a safer
+    first step: repeated words benefit without any cross-settings invalidation. Measure with a
+    counting fake dictionary before considering a cross-scan cache.
 44. **Host-editor integration is architecturally limited** — a Shell overlay cannot join
     application context menus or native proofreading UI. An optional GTK input method/module
     or editor plugins would be a much better long-term integration, but it is a separate
@@ -307,6 +329,14 @@ turned out to duplicate concurrent work are cross-referenced there rather than r
   revision updates, and seven caret moves with zero empty redraws. The rendered cards and settings
   were inspected. Real keyrings, live providers, Shell 49/51, high-contrast themes, screen readers
   and physical multi-monitor layouts remain unverified.
+- On 2027-01-02 the mistral-5-flash branches passed Fedora 44 with no skips: 137 tests for #43, 143
+  for #56, 137 for #61, 135 for #70, 140 for #78, 133 for #80, 137 for #85 and 136 for #89. Their
+  Checks workflows passed and had no review comments when checked. Headless Shell checks covered the
+  pause/save/Resume flow and final badge placement, a synthetic deletion card, and normal focus and
+  suggestion delivery for #89. Small icons were inspected at native and enlarged sizes. Live
+  providers, real keyrings, Shell 49/51, Activities, high-contrast themes, screen readers and
+  physical multi-monitor layouts were not verified. One #89 screenshot attempt failed in the
+  harness image loader; the successful verification queried the live payload instead.
 
 ## Additional findings (glm-5-4 review)
 
@@ -329,9 +359,11 @@ under “In review” above; duplicates of earlier entries are cross-referenced 
     `lru_cache(maxsize=len(config.LANGUAGES))` in `service.dictionary`, and extend the
     `Suggests:` line of `data/debian/control.in`.
 49. **An excluded app looks like a supported one** — PR #58 shows an icon in the top bar while
-    checking is paused, and nothing otherwise. Still open: say that the current app is excluded,
-    offer "Exclude this app" (#21), and a quick-settings toggle (`Main.quickSettings`) as the
-    GNOME 43+ companion. Keep the top bar empty while everything works.
+    checking is paused, and nothing otherwise. PR #70 instead preserves pause across unrelated saves
+    and shows a `Paused` badge near the window with Resume. Still open: say that the current app is
+    excluded, offer "Exclude this app" (#21), and a quick-settings toggle (`Main.quickSettings`) as
+    the GNOME 43+ companion. Keep the top bar empty while everything works. Normal checking should
+    also remain free of perpetual indicators.
 50. **Nothing explains why a field is not checked** — `belleprose/access.py` `allowed()`
     rejects a field for its role, state, process, app exclusion or sensitive label and
     returns False silently; the service keeps no log. Fix: remember the last reason in the
@@ -511,3 +543,37 @@ under “In review” above; duplicates of earlier entries are cross-referenced 
     technology announces “repo” without saying what activation does. Set names such as
     “Apply repo” while keeping the visible word as the button label. **In review:** #75 changes
     the shared button helper and verifies the accessible names in the headless Shell.
+
+## Additional findings (mistral-5-flash consolidation, 2027-01-02)
+
+79. **Unrelated settings saves silently resume checking** — `Service.refresh()` used to clear
+    `paused` after every settings change, despite the session-pause copy. Preserve pause across
+    unrelated saves while enabled, clear it when checking is explicitly turned off, and keep the
+    visible state truthful. **In review:** #70 also adds the badge/Resume flow and uses the shorter
+    copy `Paused for this session.`
+80. **Ignored-word validation and matching disagree for Unicode** — settings reject case-folded
+    duplicates, but the old `ignored_spans()` used `re.I`; `Strasse` was not ignored by `straße`.
+    Full case folding needs an origin map because expansions such as `ß` → `ss` change length.
+    Preserve original codepoint offsets and test phrases and snapshot-window offsets. **In review:**
+    #78 implements this for local and model corrections; deliberate whole-passage rewrites remain
+    exempt and are documented.
+81. **Accessibility events are collected in ineligible windows** — `Service.listen()` checked the
+    window token but not pid or app exclusion. Field policy still prevented text reads, but no-window
+    and excluded-app event subscriptions were unnecessary. Require a positive pid and allowed app,
+    while staying registered for the first focus event in an eligible window. **In review:** #89.
+82. **Manual snapshot errors lose their actionable detail** — `Service.check()` replaces every
+    `ValueError` from `Field.snapshot()` with `Click in an editable, non-private text field`, hiding
+    `Select a single passage.` and the plain-text-range explanation. Add a small safe-exception
+    taxonomy, preserve actionable selection/format errors, and do not clear a usable field for a
+    selection-only error or reveal why a sensitive field was refused. No PR yet.
+83. **Same-process window changes need identity evidence before node reset changes** — `Window`
+    does not clear the old AT-SPI node for an eligible new window, but it also refreshes same-window
+    overview/session transitions and its token changes even then. An unconditional clear risks
+    losing working suggestions. Trace actual focus/event identity first; a stable window identity in
+    the internal protocol may be needed. Related to entry 42; no PR yet.
+84. **Recheck missing selected dictionaries against the finished Install-button feature** — in the
+    reviewed original `main`, an unavailable selected dictionary received an `ActionRow` and could be
+    omitted by `active_languages()` on an unrelated Save. The user has a separate finished but
+    uncommitted dictionary-install change, so this is a verification item, not a confirmed bug in
+    that feature. Reproduce against the combined preferences code before proposing a fix; do not
+    rebuild the Install button.
