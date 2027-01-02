@@ -57,8 +57,9 @@ def fenced_spans(text: str) -> list[tuple[int, int]]:
 _PROTECTED = (
     re.compile(r"\b(?:https?://|www\.)\S+", re.I),
     re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"),
-    re.compile(r"`[^`]*`"),
+    re.compile(r"`[^`\n]*`"),
     re.compile(r'"[^"\n]*"|“[^”\n]*”'),
+    re.compile(r"(?<!\w)'[^'\n]*'(?!\w)|(?<!\w)‘[^’\n]*’(?!\w)"),
     re.compile(r"\b\w*_\w+\b"),
     re.compile(r"\b\w+::\w+\b"),
     re.compile(r"\b[A-Za-z_]\w*(?:\.[A-Za-z_]\w+)+\b"),
@@ -146,12 +147,21 @@ _OPENERS = {
     "there", "later", "lately", "recently", "usually", "often", "always", "never", "only", "even",
 }
 
+# After these verbs a third-person subject keeps the base form: "Did he have
+# it?", "She can have mine". They also license a following compound subject.
+_AUXILIARIES = {
+    "do", "does", "did", "can", "could", "will", "would", "shall", "should",
+    "may", "might", "must", "let", "make",
+}
+_AUXILIARY_PATTERN = "|".join(sorted(_AUXILIARIES, key=len, reverse=True))
+
 # "Tom and I is", "my sister and I is": a subject that is clearly complete before "and". In
 # "It rained and I is soaked" a new clause begins instead, so the verb belongs to "I" alone.
 _COMPOUND = re.compile(
     r"(?:^|[.!?;:,\n(]|\b(?:%s)\b)[ \t]*"
+    r"(?:(?P<helper>%s)[ \t]+)?"
     r"(?:(?:my|your|his|her|our|their|the)[ \t]+[\w'-]+|he|she|you|they|we|(?-i:[A-Z][\w'-]*))"
-    r"[ \t]+$" % "|".join(sorted(_OPENERS)),
+    r"[ \t]+$" % ("|".join(sorted(_OPENERS)), _AUXILIARY_PATTERN),
     re.I,
 )
 
@@ -161,6 +171,11 @@ _SILENT_H = ("hour", "honest", "honor", "honour", "heir")
 _NEEDS_A = {"ewe", "ewes", "ewer", "one", "once"}
 # Both articles are in use, or the word has two pronunciations.
 _EITHER = {"unionized", "unionised", "ushanka"}
+_A_VERBS = {
+    "am", "is", "are", "was", "were", "be", "been", "being", "has", "have", "had",
+    "seems", "seemed", "appears", "appeared", "means", "meant", "became", "becomes",
+    "will", "would", "can", "could", "should", "may", "might", "must",
+}
 _PARTICIPLE = {
     "went": "gone",
     "came": "come",
@@ -256,14 +271,44 @@ def _pronoun_i(m: re.Match) -> str | tuple[str, str] | None:
             return None  # "the pronoun I is", "section i is"
         if previous[1][:1].isupper() and word not in _OPENERS:
             return None  # "Chapter I is", "Henry I has"
+    compound = _COMPOUND.search(before[: previous.start()]) if joined else None
+    if compound and compound.group("helper"):
+        return None  # an auxiliary needs a different correction, not agreement alone
     if verb == "has":
         expected, reason = "have", "Use 'have' with 'I'."
     elif joined and verb == "are":
         return None  # "My sister and I are late"
-    elif word == "and" and _COMPOUND.search(before[: previous.start()]):
+    elif compound:
         expected, reason = "are", "Use 'are' with a compound subject."
     else:
         expected, reason = "am", "Use 'am' with 'I'."
+    return m[1] + m[2] + _case_like(m[3], expected), reason
+
+
+def _third_person(m: re.Match) -> str | tuple[str, str] | None:
+    """Third-person agreement, except after auxiliaries and ambiguous conjunctions."""
+    verb = m[3].lower()
+    before = m.string[: m.start()]
+    previous = re.search(r"([\w'-]+)\s+$", before)
+    word = previous[1].lower() if previous else ""
+    if word in _AUXILIARIES:
+        return None
+    compound = None
+    if word in {"and", "or", "nor"}:
+        if word != "and":
+            return None  # proximity and notional agreement are both defensible
+        compound = _COMPOUND.search(before[: previous.start()])
+        if compound and compound.group("helper"):
+            return None  # the auxiliary determines the verb form
+    singular = {"has": "has", "have": "has", "is": "is", "are": "is", "was": "was"}
+    plural = {"has": "have", "have": "have", "is": "are", "are": "are", "was": "were"}
+    expected = (plural if compound else singular)[verb]
+    if expected == verb:
+        return None
+    if compound:
+        reason = f"Use '{expected}' with a compound subject."
+    else:
+        reason = "Use a singular verb with a third-person subject."
     return m[1] + m[2] + _case_like(m[3], expected), reason
 
 
@@ -279,6 +324,8 @@ _YOU_SOUND = re.compile(
 def _article(m: re.Match) -> str | None:
     word = m[3]
     low = word.lower()
+    if m[1] == "A" and (m.string[: m.start()].rstrip() or low in _A_VERBS):
+        return None  # a letter label: "Plan A is", "A is for apple"
     if (
         any(c.isdigit() for c in word)
         or (word.isupper() and len(word) > 1)
@@ -361,14 +408,14 @@ _RULES = (
         "Use 'were' with a plural subject.",
     ),
     _r(
-        r"\b(he|she|it)(\s+)(have)\b",
-        lambda m: m[1] + m[2] + _case_like(m[3], "has"),
-        "Use 'has' with a singular third-person subject.",
+        r"\b(he|she|it)(\s+)(have|has)\b",
+        _third_person,
+        "",
     ),
     _r(
-        r"\b(he|she|it)(\s+)(are)\b",
-        lambda m: m[1] + m[2] + _case_like(m[3], "is"),
-        "Use 'is' with a singular third-person subject.",
+        r"\b(he|she|it)(\s+)(are|is|was)\b",
+        _third_person,
+        "",
     ),
     # Repeated words, including across arbitrary whitespace.
     _r(r"(?<![\w-])(\w+)(\s+)\1\b(?![\w-])(\s+)?", _repeat, "Remove the repeated word."),

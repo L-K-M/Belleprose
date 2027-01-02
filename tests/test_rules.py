@@ -25,6 +25,44 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(corrected("he are late"), "he is late")
         self.assertEqual(corrected("we was early"), "we were early")
 
+    def test_third_person_after_auxiliaries_is_untouched(self):
+        for text in (
+            "Did he have it?",
+            "Does she have a car?",
+            "Did they have a car?",
+            "She can have mine.",
+            "He should have gone.",
+            "They will have finished.",
+            "It may have worked.",
+            "We could have waited.",
+            "You would have known.",
+            "He must have left.",
+            "Let her have it.",
+            "Make him have it.",
+        ):
+            self.assertEqual(check(text), [], text)
+
+    def test_third_person_compound_and_clause_agreement(self):
+        for wrong, right in (
+            ("You and he is friends.", "You and he are friends."),
+            ("You and he was friends.", "You and he were friends."),
+            ("You and he has a car.", "You and he have a car."),
+            ("My sister and he is late.", "My sister and he are late."),
+        ):
+            self.assertEqual(corrected(wrong), right)
+        for text in (
+            "You and he are friends.",
+            "My sister and he are late.",
+            "He left and he is here.",
+            "It rained and he was soaked.",
+            "Neither he nor she are ready.",
+            "Neither he nor she is ready.",
+            "Did you and he have a car?",
+            "Can you and he have a car?",
+        ):
+            self.assertEqual(check(text), [], text)
+        self.assertEqual(corrected("He left and he are here."), "He left and he is here.")
+
     def test_case_is_preserved(self):
         self.assertEqual(corrected("I HAS finished"), "I HAVE finished")
         self.assertEqual(corrected("You Is right"), "You Are right")
@@ -87,6 +125,18 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(corrected("an dog"), "a dog")
         self.assertEqual(corrected("a hour ago"), "an hour ago")
         self.assertEqual(corrected("an university"), "a university")
+
+    def test_letter_a_is_not_an_article(self):
+        for text in (
+            "Plan A is good.",
+            "Vitamin A is important.",
+            "A is for apple.",
+            "Choose A or B.",
+            "A was the first option.",
+        ):
+            self.assertEqual(check(text), [], text)
+        self.assertEqual(corrected("A apple is good."), "An apple is good.")
+        self.assertEqual(corrected("A hour ago."), "An hour ago.")
 
     def test_a_an_exceptions_untouched(self):
         for text in (
@@ -358,8 +408,31 @@ class RuleTests(unittest.TestCase):
             'He said "I has finished."',
             'The word "teh" is wrong.',
             "She wrote “you is here” in the note.",
+            "He said 'I has finished.'",
+            "The word 'teh' is wrong.",
+            "She wrote ‘you is here’ in the note.",
         ):
             self.assertEqual(check(text), [], text)
+
+    def test_apostrophes_do_not_start_quoted_regions(self):
+        for text in (
+            "don't go and I'm here",
+            "don’t go and I’m here",
+            "The writer's draft isn't ready.",
+        ):
+            self.assertEqual(check(text), [], text)
+
+    def test_inline_backticks_do_not_span_lines(self):
+        self.assertEqual(corrected("`start\nI has prose"), "`start\nI have prose")
+        self.assertEqual(
+            corrected("`start\nI has prose`\nI has post"),
+            "`start\nI have prose`\nI have post",
+        )
+        text = "I has `teh` prose"
+        self.assertEqual(
+            [(text[e.start : e.end], e.replacement) for e in check(text)],
+            [("I has", "I have")],
+        )
 
     def test_good_sentences_produce_no_edits(self):
         for text in (
