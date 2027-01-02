@@ -31,6 +31,14 @@
   font-weight: bold;
 }
 .belleprose-badge:hover { background-color: st-lighten(-st-accent-color, 8%); }
+.belleprose-paused {
+  border-radius: 999px;
+  padding: 5px 10px;
+  background-color: rgba(52,52,52,0.92);
+  color: #ffffff;
+  font-weight: bold;
+}
+.belleprose-paused:hover { background-color: rgba(78,78,78,0.96); }
 .belleprose-line { border-radius: 1px; background-color: #007a70; }
 .belleprose-spell { background-color: #d33743; }
 .belleprose-hit:hover .belleprose-line,

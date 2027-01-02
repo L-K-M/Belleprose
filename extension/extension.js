@@ -213,8 +213,9 @@ export default class Belleprose extends Extension {
         if (!this._state || !this._window || this._window !== global.display.focus_window ||
             Main.overview.visible || Main.sessionMode.isLocked)
             return;
-        const {items, message} = this._state;
-        if (!items.length && !message)
+        const {items, message, paused, enabled} = this._state;
+        const pausedBadge = Boolean(paused && enabled && !items.length && !message);
+        if (!items.length && !message && !pausedBadge)
             return;
         const frame = this._window.get_frame_rect();
         const area = Main.layoutManager.getWorkAreaForMonitor(this._window.get_monitor());
@@ -247,7 +248,7 @@ export default class Belleprose extends Extension {
                 anchor = {x, y, height};
             count++;
         });
-        if (!this._open && count === items.length && !message)
+        if (!this._open && count === items.length && !message && !pausedBadge)
             return;
         const right = area.x + area.width - 8 * scale;
         const bottom = area.y + area.height - 8 * scale;
@@ -260,12 +261,20 @@ export default class Belleprose extends Extension {
         if (this._open) {
             card = this._card(this._noticeOnly ? null : items[this._index],
                 this._noticeOnly ? message : '', items);
-        } else {
+        } else if (items.length || message) {
             const accessibleName = message ? 'Show message' : items.length === 1
                 ? 'Review 1 suggestion' : `Review ${items.length} suggestions`;
             card = new St.Button({label: message ? '!' : String(items.length),
                 style_class: 'belleprose-badge', reactive: true, accessible_name: accessibleName});
             card.connect('clicked', () => this._action('review'));
+        } else {
+            card = new St.Button({
+                label: 'Paused',
+                style_class: 'notification-button belleprose-paused',
+                reactive: true,
+                accessible_name: 'Checking is paused. Press to resume.',
+            });
+            card.connect('clicked', () => this._action('pause'));
         }
         this._place(card, 0, 0);
         if (this._open) {
