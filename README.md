@@ -84,11 +84,11 @@ Sign out and back in. Open **Belleprose** to review the existing settings, inclu
 | Super + Alt + Return | Apply the displayed change |
 | Super + Alt + I | Ignore the displayed change for this position until focus changes |
 | Esc | Close the popup |
-| Super + Alt + C | Check with the selected model |
+| Super + Alt + C | Check text (local when no model is configured) |
 | Super + Alt + R | Rewrite using the selected style |
 | Super + Alt + B | Pause or resume checking for the session |
 
-You can also click **Next** to review other suggestions. **Apply all** applies every suggestion in the popup except distant dictionary guesses, which stay underlined because the word may be a name. A model shortcut checks selected text if present, otherwise the sentence at the cursor. Select up to 1,200 characters. If a field has just gained focus, type or move the caret once so the application sends an accessibility event.
+You can also click **Next** to review other suggestions. **Apply all** applies every suggestion in the popup except distant dictionary guesses, which stay underlined because the word may be a name. Model shortcuts check selected text if present, otherwise the sentence at the cursor. Select up to 1,200 characters. With the provider set to **Off**, Super + Alt + C runs the local spelling and grammar check instead. If a field has just gained focus, type or move the caret once so the application sends an accessibility event.
 
 ## Optional language models
 
