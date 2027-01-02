@@ -35,20 +35,21 @@ do not propose them again without a new reason:
 - #58 — an icon in the top bar while checking is paused (entry 12, part of entry 49).
 - #59 — underlines stay during caret moves, typing and Apply (entry 46); reading order (entry 6).
 - #60 — the card fades and grows in from its word.
-- #37, #41, #51 and #68 — auxiliary verbs, compound subjects and letter labels no longer cause false
+- #37, #41, #46, #51 and #68 — auxiliary verbs, compound subjects and letter labels no longer cause false
   agreement/article edits; single-quoted examples are protected and inline backticks no longer
   span lines (entry 35, former 59–60).
-- #52 and #72 — malformed Shell updates leave the current card untouched, wide alternative
+- #52, #72 and #73 — malformed Shell updates leave the current card untouched, wide alternative
   lists stack inside the scroll view, and selection follows the Shell accent (entries 37 and
   62, part of 66).
-- #64 and #86 — model corrections respect always-ignored words and phrases (former entry 61).
+- #54, #64, #78 and #86 — model corrections respect always-ignored words and phrases (former entry 61).
 - #45 — modal + “of course” phrases are no longer rewritten (new entry 74).
-- #65 — the app-exclusion picker has a no-match empty state (entry 38).
+- #65 and #83 — the app-exclusion picker has a no-match empty state (entry 38); #83 also populates
+  rows in idle batches (entry 17).
 - #67 — the model picker follows increased GTK text scaling (entry 18).
 - #75 — spelling alternatives announce their Apply action to assistive technology (new entry 76).
 - #76 — “wont” remains an adjective after a form of be (new entry 75).
-- #42 — settings and keyring changes roll back together when credential saving or removal fails
-  (entry 14).
+- #42 and #63 — settings and keyring changes roll back together when credential saving or removal
+  fails (entry 14).
 - #55 — icon-only settings controls have explicit accessible names (new entry 77).
 - #74 — unchanged review cards survive anchor movement and fresh non-notice results without losing
   scroll position (entry 4).
@@ -67,6 +68,12 @@ do not propose them again without a new reason:
 - #80 — dedicated simplified 16–32 px quill artwork and reproducible exports (entry 41).
 - #85 — independent Shell integer-version synchronization (entry 55), overlapping #39 and #49.
 - #89 — no AT-SPI event registration with no window or for an excluded app (new entry 81).
+- #95 — Apply and Apply all show a short verified Undo (entry 5).
+- #96 — provider HTTP failures give concrete recovery steps (entry 39; local-server guidance
+  remains open).
+- #98 — manual checks keep actionable selection and plain-text snapshot errors (entry 82).
+- #99 — normal grammar and spelling underlines stay above 3:1 on light and dark fields
+  (entry 66; high-contrast and non-colour cues remain open).
 
 ## Performance
 
@@ -99,9 +106,6 @@ do not propose them again without a new reason:
 
 ## UX and features
 
-5. **Undo after Apply** — the card closes after a change is applied. Keep the last applied
-   edit in the service and offer an "Undo" action that runs the reverse edit through the
-   same verified insert/delete path (`engine.apply()`).
 7. **Ignore all in this field** — "Ignore" lasts only until focus changes and covers one
    position. Add an "ignore all occurrences in this field" action. Permanent words belong in
    **Always ignored words** in the settings; see also #19.
@@ -128,15 +132,18 @@ numbers above are cross-referenced rather than repeated; nothing above was remov
     can leave the previous provider configured without its key. Design rollback across the
     settings file and keyring, and coordinate this with the dictionary-install preferences work.
     **In review:** #42 writes settings first and restores the previous settings when the keyring
-    operation fails; its preferences changes still need to be combined with the dictionary-install
-    work before merge.
+    operation fails. #63 stores a replacement before the settings swap, removes a newly stored key
+    or restores the previous one when the save fails, and restores settings when key removal fails.
+    The preferences changes still need to be combined with the dictionary-install work before merge.
 16. **Redundant empty publishes (trivial)** — `Service.publish()` sets
     `last_update = None` for payloads without items or message, so identical empty
-    updates are re-emitted. Harmless; tidy-up only.
+    updates are re-emitted. Harmless; tidy-up only. When state-only updates are added (#49),
+    retain the empty/state payload so paused and enabled changes reach the Shell reliably.
 17. **App picker builds every row up front** — `belleprose/preferences.py`
     `choose_app()` creates an `Adw.ActionRow` (with icon) for every installed
     application before the dialog opens; on systems with hundreds of apps the dialog can
-    hitch. Populate lazily or cap the initial list. (Performance.)
+    hitch. Populate lazily or cap the initial list. **In review:** #83 creates rows in idle
+    batches and shows a loading state; verify with a host containing hundreds of apps.
 20. **"Check whole field" action** — model checks are limited to the selection or the
     sentence at the caret (≤ 1,200 characters); a deliberate, chunked whole-field check
     would help long documents.
@@ -223,14 +230,16 @@ turned out to duplicate concurrent work are cross-referenced there rather than r
     `JSON.parse()` and then trusts `state.items`. A malformed payload should not throw in
     the Shell main loop even though the service is the expected sender. Wrap parsing in
     `try`/`catch` and validate the small schema before updating state. **In review:** #52
-    validates the envelope and item fields in `_update()` and leaves the previous state intact
-    on failure; the headless Shell check injected malformed JSON, null items, bad rectangles
-    and non-string alternatives.
+    and #73 validate the envelope and item fields and leave the previous state intact on failure;
+    the headless Shell check injected malformed JSON, null items, bad rectangles and non-string
+    alternatives.
 39. **Provider setup errors are not actionable enough** — authentication, quota, offline
     server, missing model and model-not-capable failures mostly collapse into generic
     messages. Map common HTTP/provider responses to recovery copy and add local-server
     setup guidance for Ollama/llama.cpp without auto-downloading anything. Timeouts
-    already have their own message.
+    already have their own message. **In review:** #96 maps 401/402/403/404/429 and 5xx for
+    proofreading and model discovery; provider capability errors and local-server setup guidance
+    remain open.
 40. **First-run setup is not guided** — the user must infer enable → save → possibly sign
     out/in → use Super+Alt+P. Add a compact status/checklist near the top of preferences
     while keeping the expert settings visible; do not turn the window into a wizard.
@@ -269,7 +278,8 @@ turned out to duplicate concurrent work are cross-referenced there rather than r
   dialog only points to GNOME Settings.
 - Accent colour for the selected underline, which still uses a fixed blue. The St variable is
   `-st-accent-color` (the GTK names do not exist in the Shell theme). **In review:** #52 changes
-  the selected underline only; the normal underline palette and high-contrast work remain open.
+  the selected underline only; #99 raises the normal palette's light/dark contrast. High-contrast
+  and non-colour work remain open.
 - Show which dictionary produced a spelling suggestion (e.g. "per de_DE") in the card
   reason when several dictionaries are enabled.
 - Wavy squiggle underlines (repeating-linear-gradient) instead of a solid bar.
@@ -284,6 +294,8 @@ turned out to duplicate concurrent work are cross-referenced there rather than r
   never persists prose.
 - A subtle draw-on ink animation for newly appearing underlines, under 150 ms and fully
   disabled by reduced-motion settings.
+- Once #95 lands, consider a short session-scoped Undo stack (for example Super + Alt + Z) that
+  clears on focus change and never persists prose.
 - Try side placement for the suggestion card when there is empty space, so it covers less
   of the paragraph being edited.
 - Give the card a restrained Belle Époque/quill accent or refined typographic hierarchy so
@@ -337,6 +349,11 @@ turned out to duplicate concurrent work are cross-referenced there rather than r
   providers, real keyrings, Shell 49/51, Activities, high-contrast themes, screen readers and
   physical multi-monitor layouts were not verified. One #89 screenshot attempt failed in the
   harness image loader; the successful verification queried the live payload instead.
+- On 2027-01-02 the deepseek-4-1-flash-2 branches passed Fedora 44 with no skips: 133 tests for
+  #46, 134 for #54, 138 for #63, 132 for #73 and #83, 137 for #95, 133 for #96, 135 for #98 and
+  133 for #99. Headless GNOME Shell 50 checked the Applied/Undo flow and restored buffer, light
+  and dark underline captures, and the app-picker empty state. Real keyrings, live providers,
+  Shell 49/51, high-contrast themes, screen readers and physical displays remain unverified.
 
 ## Additional findings (glm-5-4 review)
 
@@ -471,7 +488,8 @@ under “In review” above; duplicates of earlier entries are cross-referenced 
     contrast; prefer semantic St colours where supported. Keep a non-colour distinction
     between spelling and grammar (for example dashed versus solid) so the cue does not
     depend on red versus green alone. **In review:** #52 and #72 make selection follow
-    `-st-accent-color`; normal underline colours and high-contrast/non-colour cues remain open.
+    `-st-accent-color`; #99 raises normal grammar/spelling underline contrast and adds a contrast
+    test for white and dark field backgrounds. High-contrast and non-colour cues remain open.
 
 ## Additional findings (opus-5-6 review, 2027-01-02)
 
@@ -561,11 +579,6 @@ under “In review” above; duplicates of earlier entries are cross-referenced 
     window token but not pid or app exclusion. Field policy still prevented text reads, but no-window
     and excluded-app event subscriptions were unnecessary. Require a positive pid and allowed app,
     while staying registered for the first focus event in an eligible window. **In review:** #89.
-82. **Manual snapshot errors lose their actionable detail** — `Service.check()` replaces every
-    `ValueError` from `Field.snapshot()` with `Click in an editable, non-private text field`, hiding
-    `Select a single passage.` and the plain-text-range explanation. Add a small safe-exception
-    taxonomy, preserve actionable selection/format errors, and do not clear a usable field for a
-    selection-only error or reveal why a sensitive field was refused. No PR yet.
 83. **Same-process window changes need identity evidence before node reset changes** — `Window`
     does not clear the old AT-SPI node for an eligible new window, but it also refreshes same-window
     overview/session transitions and its token changes even then. An unconditional clear risks
@@ -577,3 +590,27 @@ under “In review” above; duplicates of earlier entries are cross-referenced 
     uncommitted dictionary-install change, so this is a verification item, not a confirmed bug in
     that feature. Reproduce against the combined preferences code before proposing a fix; do not
     rebuild the Install button.
+
+## Additional findings (deepseek-4-1-flash-2 review, 2027-01-02)
+
+90. **Consent fingerprint can be ambiguous** — `Settings.destination` joins `provider`, `url`,
+    `model` and mode with `|`. Both custom URL paths and model IDs may contain `|`, so two
+    destinations can share a token: `https://example.org/a|b` with model `c` and
+    `https://example.org/a` with model `b|c` both become
+    `custom|https://example.org/a|b|c|manual`. The settings UI clears consent when its fields
+    change, but the persisted authorization should not depend on that. Encode the destination
+    canonically (for example a versioned JSON tuple) and accept the old format while loading so
+    existing settings do not become unreadable; write the new form on the next Save. Add tests
+    for colliding URL/model pairs and legacy-format loading.
+
+### Checked and cleared by this pass
+
+- Removing an imported Proofmark key does not hit the legacy-key validation error:
+  `Preferences.credentials()` clears `legacy_key` whenever **Remove saved key** is active, before
+  `values()` validates the replacement settings. A direct `replace()` test that skipped
+  `credentials()` produced a false alarm; no change is needed in that path.
+- The pencil icon beside **Add a word or phrase** is libadwaita's native
+  `adw-entry-edit-symbolic` affordance in GNOME 50, not an accidental or missing icon.
+- The app-picker no-match state and lazy row population are covered by #83; the no-match part
+  overlaps #65. The headless settings capture shows the native empty state above the exact-name
+  action.
