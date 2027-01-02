@@ -3,6 +3,7 @@
 import threading
 import unittest
 from concurrent.futures import Future
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -253,6 +254,29 @@ class DesktopTests(unittest.TestCase):
         daemon.complete(1, "model", future, True)
         self.assertEqual([e.replacement for e in daemon.edits], ["the"])
         daemon.publish.assert_called_once_with("The model did not answer for 25 seconds.", True)
+
+    def test_model_results_respect_always_ignored_words(self):
+        daemon = self.session()
+        daemon.settings = replace(daemon.settings, custom_words=("teh",))
+        future = Future()
+        future.set_result(
+            [Edit(0, 5, "I have", "Agreement.", "model"), Edit(6, 9, "the", "Spelling.", "model")]
+        )
+        daemon.futures["model"] = future
+        daemon.complete(1, "model", future, True)
+        self.assertEqual([(e.start, e.replacement) for e in daemon.edits], [(0, "I have")])
+
+    def test_model_result_only_overlapping_ignored_word_is_kept(self):
+        daemon = self.session()
+        text = "I has teh pen."
+        daemon.snapshot = Snapshot(text, 10, 10 + len(text), 10 + len(text))
+        daemon.field().snapshot.return_value = daemon.snapshot
+        daemon.settings = replace(daemon.settings, custom_words=("teh",))
+        future = Future()
+        future.set_result([Edit(16, 20, "the ", "Spacing.", "model")])
+        daemon.futures["model"] = future
+        daemon.complete(1, "model", future, True)
+        self.assertEqual([(e.start, e.replacement) for e in daemon.edits], [(16, "the ")])
 
     def test_model_check_leaves_the_edits_and_the_revision_alone(self):
         daemon = self.session()
