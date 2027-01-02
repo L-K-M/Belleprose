@@ -199,7 +199,12 @@ class Service:
             self.keep.clear()
             self.changed = False
         typed = kind.startswith("object:text-changed")
-        self.reset(changed=typed or self.changed)
+        if typed or kind.endswith(":focused"):
+            self.reset(changed=typed or self.changed)
+        else:
+            self.cancel()
+            if self.message.endswith("…"):
+                self.publish("", bool(self.edits))
         self.later("read", 380 if typed else 220, self.check)
 
     def field(self):
@@ -421,7 +426,8 @@ class Service:
         if self.edits:
             try:
                 if self.field().snapshot() != self.snapshot:
-                    self.reset()
+                    if "read" not in self.timers:
+                        self.reset()
                 else:
                     self.publish(self.message, self.opened)
             except (ValueError, GLib.Error, RuntimeError):

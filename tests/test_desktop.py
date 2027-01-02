@@ -3,6 +3,7 @@
 import threading
 import unittest
 from concurrent.futures import Future
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -431,3 +432,46 @@ class DesktopTests(unittest.TestCase):
         self.assertFalse(daemon.ignored)
         self.assertIsNone(daemon.snapshot)
         self.assertEqual(daemon.keep, [])
+
+    def test_caret_and_selection_movement_keep_visible_suggestions(self):
+        for kind in ("object:text-caret-moved", "object:text-selection-changed"):
+            with self.subTest(kind=kind):
+                daemon = Service.__new__(Service)
+                node = object()
+                edit = Edit(6, 9, "the", "", "spelling")
+                daemon.listening = True
+                daemon.node = node
+                daemon.cancelled = stop = threading.Event()
+                daemon.futures, daemon.timers, daemon.ignored = {}, {}, [(6, "teh")]
+                daemon.keep = []
+                daemon.revision, daemon.display_key, daemon.last_update = 3, None, "payload"
+                daemon.snapshot = Snapshot("I has teh pen.", 0, 14, 14)
+                daemon.edits, daemon.originals = [edit], {edit: "teh"}
+                daemon.message, daemon.opened, daemon.changed = "", False, False
+                daemon.reset, daemon.later = Mock(), Mock()
+                daemon.event(SimpleNamespace(source=node, type=kind, detail1=0))
+                daemon.reset.assert_not_called()
+                self.assertTrue(stop.is_set())
+                self.assertEqual(daemon.revision, 4)
+                self.assertIs(daemon.edits[0], edit)
+                self.assertIsNotNone(daemon.snapshot)
+                self.assertEqual(daemon.ignored, [(6, "teh")])
+                daemon.later.assert_called_once_with("read", 220, daemon.check)
+
+    def test_refresh_waits_for_the_read_scheduled_after_caret_movement(self):
+        daemon = Service.__new__(Service)
+        edit = Edit(6, 9, "the", "", "spelling")
+        daemon.settings = Settings(enabled=True)
+        daemon.edits = [edit]
+        daemon.snapshot = Snapshot("I has teh pen.", 0, 14, 14)
+        daemon.field = Mock()
+        daemon.field().snapshot.return_value = replace(daemon.snapshot, caret=3)
+        daemon.publish, daemon.reset = Mock(), Mock()
+        with patch("belleprose.service.current_settings", return_value=daemon.settings):
+            daemon.timers = {"read": 99}
+            self.assertTrue(Service.refresh(daemon))
+            daemon.reset.assert_not_called()
+            daemon.timers = {}
+            self.assertTrue(Service.refresh(daemon))
+            daemon.reset.assert_called_once_with()
+        daemon.publish.assert_not_called()
