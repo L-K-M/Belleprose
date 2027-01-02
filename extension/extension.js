@@ -12,6 +12,12 @@ const BUS = 'ch.lkmc.Belleprose.Service';
 const PATH = '/ch/lkmc/Belleprose';
 const actions = ['review', 'apply', 'ignore', 'check', 'rewrite', 'pause'];
 const kinds = {spelling: 'Spelling', grammar: 'Grammar', model: 'Model', rewrite: 'Rewrite'};
+const itemKinds = new Set(Object.keys(kinds));
+
+function validRect(rect) {
+    return Array.isArray(rect) && rect.length === 4 &&
+        rect.every(value => typeof value === 'number' && Number.isFinite(value));
+}
 
 function label(text, style, strength = 1) {
     // The Shell's CSS has no opacity property, so quieter text is set on the actor.
@@ -32,6 +38,48 @@ function button(title, callback, style = '') {
 }
 
 export default class Belleprose extends Extension {
+    static parseState(raw) {
+        if (typeof raw !== 'string')
+            return null;
+        try {
+            const state = JSON.parse(raw);
+            if (!state || typeof state !== 'object' || Array.isArray(state) ||
+                typeof state.window !== 'string' || !Number.isInteger(state.revision) ||
+                state.revision < 0 || !Array.isArray(state.items))
+                return null;
+            const items = [];
+            for (const item of state.items) {
+                if (!item || typeof item !== 'object' || Array.isArray(item) ||
+                    typeof item.old !== 'string' || typeof item.new !== 'string' ||
+                    !itemKinds.has(item.kind))
+                    continue;
+                items.push({
+                    old: item.old,
+                    new: item.new,
+                    reason: typeof item.reason === 'string' ? item.reason : '',
+                    kind: item.kind,
+                    rect: validRect(item.rect) ? item.rect : null,
+                    options: Array.isArray(item.options)
+                        ? item.options.filter(option => typeof option === 'string') : [],
+                    sure: item.sure === true,
+                });
+            }
+            return {
+                window: state.window,
+                revision: state.revision,
+                items,
+                message: typeof state.message === 'string' ? state.message : '',
+                opened: state.opened === true,
+                index: Number.isInteger(state.index) ? Math.max(0, state.index) : 0,
+                notice: state.notice === true,
+                paused: state.paused === true,
+                enabled: state.enabled === true,
+            };
+        } catch {
+            return null;
+        }
+    }
+
     enable() {
         this._actors = [];
         this._handles = [];
@@ -64,8 +112,13 @@ export default class Belleprose extends Extension {
             Gio.DBusSignalFlags.NONE, (_bus, _sender, _path, _iface, _name, params) => {
                 if (!this._alive)
                     return;
-                const state = JSON.parse(params.deepUnpack()[0]);
-                if (!this._window || state.window !== this._token)
+                let state;
+                try {
+                    state = Belleprose.parseState(params.deepUnpack()[0]);
+                } catch {
+                    return;
+                }
+                if (!state || !this._window || state.window !== this._token)
                     return;
                 if (state.revision !== this._state?.revision) {
                     // After Ignore the service says where to continue.
