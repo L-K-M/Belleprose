@@ -155,6 +155,29 @@ _COMPOUND = re.compile(
     re.I,
 )
 
+# A third-person subject after a helper is not itself the agreement controller:
+# "Did he have it?", "Can she have one?". A coordinator likewise makes the whole
+# subject plural: "You and he are friends". Be conservative rather than guessing
+# where a new clause begins.
+_AGREEMENT_HELPERS = {
+    "do", "does", "did", "can", "could", "will", "would", "shall", "should",
+    "must", "may", "might", "let", "make",
+}
+_COORDINATORS = {"and", "or", "nor"}
+
+
+def _third_person(m: re.Match) -> str | tuple[str, str] | None:
+    before = m.string[: m.start()]
+    previous = re.search(r"([\w'-]+)[ \t]+$", before)
+    if previous and previous[1].lower() in _AGREEMENT_HELPERS | _COORDINATORS:
+        return None
+    if m[3].lower() == "have":
+        expected, reason = "has", "Use 'has' with a singular third-person subject."
+    else:
+        expected, reason = "is", "Use 'is' with a singular third-person subject."
+    return m[1] + m[2] + _case_like(m[3], expected), reason
+
+
 # a/an is decided by sound; these lists cover the common letter/sound clashes.
 _NEEDS_AN = {"herb"}
 _SILENT_H = ("hour", "honest", "honor", "honour", "heir")
@@ -362,13 +385,13 @@ _RULES = (
     ),
     _r(
         r"\b(he|she|it)(\s+)(have)\b",
-        lambda m: m[1] + m[2] + _case_like(m[3], "has"),
-        "Use 'has' with a singular third-person subject.",
+        _third_person,
+        "",
     ),
     _r(
         r"\b(he|she|it)(\s+)(are)\b",
-        lambda m: m[1] + m[2] + _case_like(m[3], "is"),
-        "Use 'is' with a singular third-person subject.",
+        _third_person,
+        "",
     ),
     # Repeated words, including across arbitrary whitespace.
     _r(r"(?<![\w-])(\w+)(\s+)\1\b(?![\w-])(\s+)?", _repeat, "Remove the repeated word."),

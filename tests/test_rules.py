@@ -30,6 +30,35 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(corrected("You Is right"), "You Are right")
         self.assertEqual(corrected("She Have a car"), "She Has a car")
 
+    def test_helper_verbs_and_compound_subjects_are_untouched(self):
+        for text in (
+            "Did he have it?",
+            "Does she have a car?",
+            "Does it have a screen?",
+            "Can he have another?",
+            "Could she have one?",
+            "Will he have finished?",
+            "Would she have called?",
+            "Should he have known?",
+            "Must she have a reason?",
+            "May he have a seat?",
+            "Might he have left?",
+            "Let him have it.",  # no subject-verb match, but keep the surrounding rule stable
+            "You and he are friends.",
+            "Tom and she are ready.",
+            "My sister and it are wet.",
+            "Either he or she are coming.",
+            "Neither he nor she are ready.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(check(text), [])
+
+    def test_agreement_errors_after_other_words_are_still_found(self):
+        self.assertEqual(corrected("I think he have a car"), "I think he has a car")
+        self.assertEqual(corrected("She have a car"), "She has a car")
+        self.assertEqual(corrected("He are late"), "He is late")
+        self.assertEqual(corrected("Yesterday he have a car"), "Yesterday he has a car")
+
     def test_repeated_words(self):
         self.assertEqual(corrected("the the cat"), "the cat")
         self.assertEqual(corrected("We we went home"), "We went home")
