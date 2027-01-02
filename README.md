@@ -62,7 +62,7 @@ If you used an early Flatpak build, disable and remove `belleprose@adartes.ch` a
 
 Expand **Spelling dictionaries**, turn on the languages you write in and click **Save**. A word passes if any selected dictionary recognizes it. Turn all dictionaries off to disable spelling. **English grammar** works independently. Upgrading keeps your previous dictionary or your choice to turn spelling off.
 
-Add names and terms under **Always ignored words** so that spelling and English grammar skip them. Model suggestions can still mention them.
+Add names and terms under **Always ignored words** so that spelling, English grammar and model corrections skip them. An explicit rewrite still keeps the full selected passage.
 
 English (US) is included as a dependency. For German or Swiss German, install the dictionaries, reopen Belleprose and select them alongside English.
 

@@ -317,8 +317,20 @@ class Service:
             self.edits = engine.merge(self.edits, edits)
         else:
             self.edits = engine.merge(edits, self.edits)
+        ignored = [
+            (start + self.snapshot.offset, end + self.snapshot.offset)
+            for start, end in engine.ignored_spans(
+                self.snapshot.text, self.settings.custom_words
+            )
+        ]
         self.edits = [
-            e for e in self.edits if (e.start, self.original(e.start, e.end)) not in self.ignored
+            e
+            for e in self.edits
+            if (e.start, self.original(e.start, e.end)) not in self.ignored
+            and not (
+                e.kind == "model"
+                and any(start < e.end and e.start < end for start, end in ignored)
+            )
         ]
         if not manual:
             self.edits = sorted(self.edits, key=lambda e: abs(e.end - self.snapshot.caret))[:8]
