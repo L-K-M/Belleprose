@@ -17,6 +17,7 @@ from .keys import keyring
 from .model_picker import ModelPicker
 
 FLATPAK = Path("/.flatpak-info").is_file()
+APP_BATCH_SIZE = 25
 PACKAGES = {
     "en_US": "hunspell-en-US",
     "en_GB": "hunspell-en-GB",
@@ -54,6 +55,20 @@ def desktop_info(name):
             # PyGObject raises when the launcher is no longer installed.
             pass
     return None
+
+
+def visible_apps(excluded):
+    """Installed visible apps that are not already excluded, sorted by display name."""
+    apps = []
+    for info in Gio.AppInfo.get_all():
+        name = info.get_id()
+        if name and name not in excluded and info.should_show():
+            apps.append(info)
+    return sorted(apps, key=lambda info: info.get_display_name().casefold())
+
+
+def app_matches(title, subtitle, query):
+    return query.strip().casefold() in f"{title} {subtitle}".casefold()
 
 
 def group(page, title, *rows, description=""):
@@ -482,26 +497,38 @@ class Preferences(Adw.ApplicationWindow):
         box.append(search)
         apps = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"])
         scroll = Gtk.ScrolledWindow(vexpand=True, child=apps, hscrollbar_policy=Gtk.PolicyType.NEVER)
-        box.append(scroll)
-        for info in sorted(Gio.AppInfo.get_all(), key=lambda i: i.get_display_name().casefold()):
-            name = info.get_id()
-            if not name or not info.should_show() or name in self.exceptions:
-                continue
-            row = Adw.ActionRow(
-                title=info.get_display_name(), subtitle=name, activatable=True, use_markup=False
+        empty = Gtk.Label(label="Loading apps…", css_classes=["dim-label"])
+        empty.set_halign(Gtk.Align.CENTER)
+        empty.set_valign(Gtk.Align.CENTER)
+        overlay = Gtk.Overlay(child=scroll)
+        overlay.add_overlay(empty)
+        box.append(overlay)
+        infos = visible_apps(self.exceptions)
+        rows = []
+
+        def row_matches(row):
+            return app_matches(
+                row.get_title() or "", row.get_subtitle() or "", search.get_text()
             )
-            if info.get_icon():
-                row.add_prefix(Gtk.Image(gicon=info.get_icon(), pixel_size=28))
-            row.connect("activated", lambda _, item=name: self.exclude(item, True))
-            apps.append(row)
-        apps.set_filter_func(
-            lambda row: (
-                search.get_text().casefold() in (row.get_title() + " " + row.get_subtitle()).casefold()
-            )
-        )
+
+        apps.set_filter_func(row_matches)
         exact = Gtk.Button(label="Exclude this exact name", sensitive=False)
         exact.connect("clicked", lambda *_: self.exclude(search.get_text(), True))
         box.append(exact)
+
+        loading = True
+
+        def update_empty():
+            if any(row_matches(row) for row in rows):
+                empty.set_visible(False)
+                return
+            if loading:
+                empty.set_label("Loading apps…")
+            elif search.get_text().strip():
+                empty.set_label("No installed apps match this search.")
+            else:
+                empty.set_label("No other installed apps are available.")
+            empty.set_visible(True)
 
         def filter_apps(*_):
             apps.invalidate_filter()
@@ -509,10 +536,39 @@ class Preferences(Adw.ApplicationWindow):
             # The button names what it will do, once there is something to exclude.
             exact.set_label(f"Exclude “{name}”" if name else "Exclude this exact name")
             exact.set_sensitive(bool(name))
+            update_empty()
 
         search.connect("search-changed", filter_apps)
         self.show_dialog("Exclude an app", box)
+        dialog = self.dialog
         search.grab_focus()
+        state = {"source": 0, "index": 0}
+
+        def load_batch():
+            nonlocal loading
+            state["source"] = 0
+            if self.dialog is not dialog or not dialog.get_visible():
+                return GLib.SOURCE_REMOVE
+            end = min(state["index"] + APP_BATCH_SIZE, len(infos))
+            for info in infos[state["index"]:end]:
+                name = info.get_id()
+                row = Adw.ActionRow(
+                    title=info.get_display_name(), subtitle=name, activatable=True, use_markup=False
+                )
+                if info.get_icon():
+                    row.add_prefix(Gtk.Image(gicon=info.get_icon(), pixel_size=28))
+                row.connect("activated", lambda _, item=name: self.exclude(item, True))
+                apps.append(row)
+                rows.append(row)
+            state["index"] = end
+            loading = state["index"] < len(infos)
+            apps.invalidate_filter()
+            update_empty()
+            if loading:
+                state["source"] = GLib.idle_add(load_batch)
+            return GLib.SOURCE_REMOVE
+
+        state["source"] = GLib.idle_add(load_batch)
 
     def provider_changed(self, *_):
         provider = selected(self.provider, PROVIDERS)
