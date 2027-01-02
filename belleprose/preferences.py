@@ -654,11 +654,23 @@ class Preferences(Adw.ApplicationWindow):
             problem, notice = "", ""
             try:
                 if save:
-                    if key:
-                        keyring(prefs, "store", key)
-                    if forget:
-                        keyring(self.saved, "clear")
+                    previous = config.PATH.read_bytes() if config.PATH.exists() else None
                     config.save(prefs)
+                    try:
+                        if key:
+                            keyring(prefs, "store", key)
+                        if forget:
+                            keyring(self.saved, "clear")
+                    except Exception:
+                        try:
+                            if previous is None:
+                                config.PATH.unlink(missing_ok=True)
+                            else:
+                                config.PATH.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                                config.PATH.write_bytes(previous)
+                        except OSError:
+                            pass
+                        raise
                     if prefs.enabled:
                         notice = extension_status(True)
                 else:
