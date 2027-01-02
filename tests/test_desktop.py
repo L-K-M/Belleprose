@@ -416,6 +416,51 @@ class DesktopTests(unittest.TestCase):
         update = json.loads(daemon.bus.emit_signal.call_args.args[-1].unpack()[0])
         self.assertEqual(update["items"][0]["options"], ["repo", "roper"])
 
+    def test_update_uses_reading_order_and_focuses_the_nearest_item(self):
+        import json
+
+        daemon = self.session("I has teh pen.")
+        first = Edit(0, 5, "I have", "Agreement.", "model")
+        second = Edit(6, 9, "the", "Spelling.", "grammar")
+        daemon.edits = [first, second]
+        daemon.snapshot = Snapshot("I has teh pen.", 0, 13, 13)
+        daemon.shell, daemon.window, daemon.bus = ":1.5", "5", Mock()
+        daemon.last_update, daemon.paused = None, False
+        daemon.node, daemon.pid = object(), 42
+        daemon.field().rect.return_value = None
+        with patch("belleprose.service.current_settings", return_value=daemon.settings):
+            Service.publish(daemon)
+        update = json.loads(daemon.bus.emit_signal.call_args.args[-1].unpack()[0])
+        self.assertEqual([item["old"] for item in update["items"]], ["I has", "teh"])
+        self.assertEqual(update["index"], 1)
+
+    def test_manual_model_check_keeps_its_lead_inside_reading_order(self):
+        daemon = self.session("teh and I has")
+        local = Edit(0, 3, "the", "Spelling.", "grammar")
+        model = Edit(8, 13, "I have", "Agreement.", "model")
+        daemon.edits, daemon.originals = [local], {local: "teh"}
+        future = Future()
+        future.set_result([model])
+        daemon.futures["model"] = future
+        daemon.complete(1, "model", future, True)
+        self.assertEqual([(e.start, e.kind) for e in daemon.edits],
+                         [(0, "grammar"), (8, "model")])
+        self.assertEqual(daemon.hint, 1)
+        daemon.publish.assert_called_once_with("", True)
+
+    def test_automatic_limit_uses_the_nearest_eight_then_reading_order(self):
+        text = "x " * 10
+        daemon = self.session(text)
+        daemon.snapshot = Snapshot(text, 0, len(text), 18)
+        daemon.field().snapshot.return_value = daemon.snapshot
+        future = Future()
+        future.set_result(
+            [Edit(start, start + 1, "y", "Fix.", "spelling") for start in range(0, 20, 2)]
+        )
+        daemon.futures["local"] = future
+        daemon.complete(1, "local", future, False)
+        self.assertEqual([e.start for e in daemon.edits], [4, 6, 8, 10, 12, 14, 16, 18])
+
     def test_focus_loss_clears_session(self):
         daemon = Service.__new__(Service)
         node = object()
