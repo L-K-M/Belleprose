@@ -19,6 +19,16 @@ except (ImportError, ValueError):
 
 @unittest.skipIf(A is None, "requires AT-SPI introspection")
 class DesktopTests(unittest.TestCase):
+    def test_model_picker_follows_text_scale(self):
+        from belleprose.model_picker import scaled_pixels
+
+        self.assertEqual(scaled_pixels(260, 96 * 1024), 260)
+        self.assertEqual(scaled_pixels(260, 144 * 1024), 390)
+        self.assertEqual(scaled_pixels(230, 192 * 1024), 460)
+        # Smaller DPI settings do not shrink the popover below its usable baseline.
+        self.assertEqual(scaled_pixels(260, 72 * 1024), 260)
+        self.assertEqual(scaled_pixels(260, -1), 260)
+
     def test_missing_dictionary_does_not_disable_other_languages(self):
         from belleprose import service
 

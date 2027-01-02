@@ -11,6 +11,15 @@ from . import model
 from .keys import keyring
 
 
+def scaled_pixels(value, dpi=None):
+    """Keep the popover usable when GTK increases the text scale."""
+    if dpi is None:
+        settings = Gtk.Settings.get_default()
+        dpi = settings.props.gtk_xft_dpi if settings else 96 * 1024
+    factor = max(1.0, dpi / (96 * 1024)) if dpi > 0 else 1.0
+    return round(value * factor)
+
+
 class ModelPicker(Gtk.MenuButton):
     def __init__(self, entry, credentials):
         super().__init__(
@@ -50,10 +59,14 @@ class ModelPicker(Gtk.MenuButton):
         self.scroll = Gtk.ScrolledWindow(
             child=view,
             hscrollbar_policy=Gtk.PolicyType.NEVER,
-            max_content_height=230,
+            max_content_height=scaled_pixels(230),
             propagate_natural_height=True,
         )
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, width_request=260)
+        box = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=6,
+            width_request=scaled_pixels(260),
+        )
         box.append(bar)
         box.append(self.status)
         box.append(self.scroll)
