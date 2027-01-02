@@ -31,6 +31,39 @@ function button(title, callback, style = '') {
     return widget;
 }
 
+function validItem(item) {
+    if (item === null || typeof item !== 'object' || Array.isArray(item) ||
+        typeof item.old !== 'string' || typeof item.new !== 'string')
+        return false;
+    if ('reason' in item && typeof item.reason !== 'string')
+        return false;
+    if ('kind' in item && typeof item.kind !== 'string')
+        return false;
+    if ('rect' in item && item.rect !== null &&
+        (!Array.isArray(item.rect) || item.rect.length !== 4 || !item.rect.every(Number.isFinite)))
+        return false;
+    if ('options' in item &&
+        (!Array.isArray(item.options) || !item.options.every(option => typeof option === 'string')))
+        return false;
+    return !('sure' in item) || typeof item.sure === 'boolean';
+}
+
+function validState(state) {
+    if (state === null || typeof state !== 'object' || Array.isArray(state))
+        return false;
+    if (typeof state.window !== 'string' || !Number.isInteger(state.revision) ||
+        !Array.isArray(state.items) || typeof state.message !== 'string' ||
+        typeof state.opened !== 'boolean')
+        return false;
+    if ('index' in state && (!Number.isInteger(state.index) || state.index < 0))
+        return false;
+    for (const key of ['notice', 'paused', 'enabled']) {
+        if (key in state && typeof state[key] !== 'boolean')
+            return false;
+    }
+    return state.items.every(validItem);
+}
+
 export default class Belleprose extends Extension {
     enable() {
         this._actors = [];
@@ -64,8 +97,13 @@ export default class Belleprose extends Extension {
             Gio.DBusSignalFlags.NONE, (_bus, _sender, _path, _iface, _name, params) => {
                 if (!this._alive)
                     return;
-                const state = JSON.parse(params.deepUnpack()[0]);
-                if (!this._window || state.window !== this._token)
+                let state;
+                try {
+                    state = JSON.parse(params.deepUnpack()[0]);
+                } catch {
+                    return;
+                }
+                if (!validState(state) || !this._window || state.window !== this._token)
                     return;
                 if (state.revision !== this._state?.revision) {
                     // After Ignore the service says where to continue.
