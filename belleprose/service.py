@@ -94,7 +94,13 @@ class Service:
         GLib.timeout_add(450, self.refresh)
 
     def listen(self):
-        enabled = self.settings.enabled and not self.paused and bool(self.shell and self.window)
+        enabled = (
+            self.settings.enabled
+            and not self.paused
+            and bool(self.shell and self.window)
+            and self.pid > 0
+            and self.settings.allows(self.app)
+        )
         if enabled != self.listening:
             for name in EVENTS:
                 if enabled:
