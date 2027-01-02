@@ -4,7 +4,7 @@ import json
 import os
 import re
 import tempfile
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -182,6 +182,16 @@ def load(*, legacy=False):
         raise ValueError(
             "Belleprose paused because its settings could not be read. Save them again."
         ) from None
+
+
+def ignore_word(word):
+    """Add a word to the saved always-ignored words and return the new settings."""
+    settings = load()
+    if all(word.casefold() != known.casefold() for known in settings.custom_words):
+        words = sorted((*settings.custom_words, word), key=str.casefold)
+        settings = replace(settings, custom_words=tuple(words))
+        save(settings)
+    return settings
 
 
 def save(settings):

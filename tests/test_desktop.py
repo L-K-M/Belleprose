@@ -364,6 +364,50 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(set(daemon.originals.values()), {"I has", "pen"})
         daemon.publish.assert_called_once_with("", True)
 
+    def test_always_ignore_saves_the_word_and_drops_every_mark_on_it(self):
+        daemon = self.session("Belgrave met belgrave and teh pen.")
+        daemon.edits = [
+            Edit(0, 8, "Belgrade", "", "spelling"),
+            Edit(13, 21, "belgrade", "", "spelling"),
+            Edit(26, 29, "the", "", "spelling"),
+        ]
+        saved = Settings(enabled=True, custom_words=("Belgrave",))
+        with patch("belleprose.service.config.ignore_word", return_value=saved) as save:
+            daemon.action("never", 7, 0)
+        save.assert_called_once_with("Belgrave")
+        self.assertIs(daemon.settings, saved)  # refresh() sees no change, so the field stays active
+        self.assertEqual([e.start for e in daemon.edits], [26])
+        daemon.publish.assert_called_once_with("", True)
+
+    def test_always_ignore_keeps_the_mark_when_saving_fails(self):
+        daemon = self.spelled()
+        with patch("belleprose.service.config.ignore_word", side_effect=OSError):
+            daemon.action("never", 7, 0)
+        self.assertEqual(len(daemon.edits), 1)
+        self.assertTrue(daemon.publish.call_args.args[0].startswith("Couldn’t save the word."))
+
+    def test_model_suggestions_skip_always_ignored_words(self):
+        daemon = self.session("Belgrave has teh pen.")
+        daemon.settings = Settings(enabled=True, custom_words=("belgrave",))
+        future = Future()
+        future.set_result([Edit(0, 8, "Belgrade", "", "model"), Edit(13, 16, "the", "", "model")])
+        daemon.futures["model"] = future
+        daemon.complete(1, "model", future, True)
+        self.assertEqual([e.start for e in daemon.edits], [13])
+
+    def test_settings_window_takes_over_words_from_the_card(self):
+        from belleprose.preferences import Preferences
+
+        window = Mock(saved=Settings(custom_words=("old", "gone")), words={"old", "typed"})
+        disk = Settings(custom_words=("gone", "new", "old"))
+        with patch("belleprose.preferences.config.load", return_value=disk):
+            Preferences.sync_words(window)
+            self.assertEqual(window.words, {"old", "typed", "new"})
+            window.words.discard("new")  # removed in the window: it stays removed
+            Preferences.sync_words(window)
+        self.assertEqual(window.words, {"old", "typed"})
+        window.render_words.assert_called_once_with()
+
     def spelled(self):
         daemon = self.session("I repor x")
         daemon.edits = [Edit(2, 7, "report", "Check the spelling.", "spelling", ("repo", "roper"))]

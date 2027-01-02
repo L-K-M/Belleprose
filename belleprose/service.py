@@ -301,7 +301,9 @@ class Service:
             self.reset()
             return
         try:
-            edits = future.result()
+            edits = engine.without(
+                future.result(), self.snapshot.text, self.snapshot.offset, self.settings.custom_words
+            )
         except Exception as exc:
             if manual or name == "model":
                 error = str(exc) if type(exc) is ValueError else "Couldn’t check this text. Try again."
@@ -378,6 +380,21 @@ class Service:
             edit = self.edits.pop(index)
             self.ignored.append((edit.start, self.original(edit.start, edit.end)))
             self.ignored = self.ignored[-40:]
+            self.hint = min(index, max(len(self.edits) - 1, 0))
+            self.remember()
+            self.publish("", bool(self.edits))
+        elif command == "never":
+            edit = self.edits[index]
+            if edit.kind != "spelling":
+                return
+            word = self.original(edit.start, edit.end)
+            try:
+                # Only this field changes, so refresh() has nothing to restart.
+                self.settings = config.ignore_word(word)
+            except (OSError, ValueError):
+                self.publish("Couldn’t save the word. Add it in Belleprose settings.", True)
+                return
+            self.edits = engine.without(self.edits, self.snapshot.text, self.snapshot.offset, (word,))
             self.hint = min(index, max(len(self.edits) - 1, 0))
             self.remember()
             self.publish("", bool(self.edits))
