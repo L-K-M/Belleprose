@@ -23,10 +23,10 @@ function label(text, style, strength = 1) {
     return widget;
 }
 
-function button(title, callback, style = '') {
+function button(title, callback, style = '', accessibleName = title) {
     const widget = new St.Button({label: title,
         style_class: 'notification-button belleprose-button ' + style,
-        accessible_name: title, can_focus: false, reactive: true});
+        accessible_name: accessibleName, can_focus: false, reactive: true});
     widget.connect('clicked', callback);
     return widget;
 }
@@ -322,7 +322,8 @@ export default class Belleprose extends Extension {
                 // Further spellings from the dictionary; each one applies on click.
                 const options = new St.BoxLayout({style_class: 'belleprose-options'});
                 item.options.forEach((option, n) => options.add_child(
-                    button(option, () => this._action('apply:' + (n + 1)), 'belleprose-option')));
+                    button(option, () => this._action('apply:' + (n + 1)), 'belleprose-option',
+                        'Apply ' + option)));
                 content.add_child(options);
                 sheet._options = options;
             }
