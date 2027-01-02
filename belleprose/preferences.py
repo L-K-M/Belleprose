@@ -383,7 +383,7 @@ class Preferences(Adw.ApplicationWindow):
             ("Review or show next", "P"),
             ("Apply suggestion", "Return"),
             ("Ignore suggestion", "I"),
-            ("Check with model", "C"),
+            ("Check now", "C"),
             ("Rewrite", "R"),
             ("Pause or resume", "B"),
         ):
@@ -397,8 +397,11 @@ class Preferences(Adw.ApplicationWindow):
             "In a suggestion",
             close,
             Adw.ActionRow(
-                title="Model shortcuts",
-                subtitle="They check your selection, or the sentence at the cursor.",
+                title="Check and rewrite",
+                subtitle=(
+                    "Check uses the selection or sentence at the cursor; "
+                    "with no model it uses local checks. Rewrite uses the model."
+                ),
             ),
         )
         self.show_dialog("Keyboard shortcuts", page, height=650)

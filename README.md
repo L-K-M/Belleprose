@@ -84,7 +84,7 @@ Sign out and back in. Open **Belleprose** to review the existing settings, inclu
 | Super + Alt + Return | Apply the displayed change |
 | Super + Alt + I | Ignore the displayed change for this position until focus changes |
 | Esc | Close the popup |
-| Super + Alt + C | Check with the selected model |
+| Super + Alt + C | Check now; uses the selected model, or local checks when the model is off |
 | Super + Alt + R | Rewrite using the selected style |
 | Super + Alt + B | Pause or resume checking for the session |
 

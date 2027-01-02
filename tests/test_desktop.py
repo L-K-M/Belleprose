@@ -256,13 +256,47 @@ class DesktopTests(unittest.TestCase):
 
     def test_model_check_leaves_the_edits_and_the_revision_alone(self):
         daemon = self.session()
+        daemon.settings = Settings(
+            enabled=True,
+            provider="llama",
+            url="http://127.0.0.1:8080/v1/chat/completions",
+            model="example",
+        )
         daemon.check = Mock()
         daemon.action("check", 0, 0)
         daemon.reset.assert_not_called()
         daemon.check.assert_called_once_with("check")
 
+    def test_check_action_falls_back_to_local_when_the_provider_is_off(self):
+        daemon = self.session("I has a cat.")
+        daemon.ask = Mock()
+        daemon.action("check", 0, 0)
+        daemon.ask.assert_not_called()
+        self.assertEqual(daemon.submit.call_args.args[0], "local")
+        self.assertTrue(daemon.opened)
+
+        future = Future()
+        future.set_result([])
+        daemon.futures["local"] = future
+        self.assertEqual(daemon.revision, 2)
+        daemon.complete(2, "local", future, False)
+        daemon.publish.assert_called_once_with("No local suggestions.", True)
+
+    def test_rewrite_without_a_model_explains_what_is_needed(self):
+        daemon = self.session("I has a cat.")
+        daemon.ask("rewrite")
+        daemon.publish.assert_called_once_with(
+            "Rewriting needs a language model. Choose one in Belleprose settings.", True
+        )
+
     def test_a_new_model_check_replaces_the_last_one(self):
         daemon = self.session()
+        daemon.settings = Settings(
+            enabled=True,
+            provider="llama",
+            url="http://127.0.0.1:8080/v1/chat/completions",
+            model="example",
+        )
         daemon.check = Mock()
         local, waiting, stop = Future(), Future(), daemon.cancelled
         daemon.futures = {"local": local, "model": waiting}

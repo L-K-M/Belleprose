@@ -13,7 +13,7 @@
       <default>['&lt;Super&gt;&lt;Alt&gt;i']</default>
     </key>
     <key name="belleprose-check" type="as">
-      <summary>Check with the model</summary>
+      <summary>Check now (model or local fallback)</summary>
       <default>['&lt;Super&gt;&lt;Alt&gt;c']</default>
     </key>
     <key name="belleprose-rewrite" type="as">
