@@ -210,7 +210,18 @@ class Service:
     def check(self, manual=None):
         try:
             snapshot = self.field().snapshot()
-        except (ValueError, GLib.Error, RuntimeError):
+        except (ValueError, GLib.Error, RuntimeError) as exc:
+            detail = str(exc) if isinstance(exc, ValueError) else ""
+            if detail == "Select a single passage.":
+                if manual:
+                    self.publish(detail, True)
+                return
+            if detail == "This field doesn’t expose a plain text range.":
+                self.node = None
+                self.reset()
+                if manual:
+                    self.publish(detail, True)
+                return
             self.node = None
             self.reset()
             if manual:

@@ -216,6 +216,45 @@ class DesktopTests(unittest.TestCase):
             self.assertEqual(job(), [])
             connection.return_value.request.assert_not_called()
 
+    def test_selection_error_keeps_the_field_and_explains_what_to_do(self):
+        daemon = self.session()
+        node = daemon.node
+        daemon.field().snapshot.side_effect = ValueError("Select a single passage.")
+        daemon.reset = Mock()
+        daemon.check("check")
+        daemon.reset.assert_not_called()
+        self.assertIs(daemon.node, node)
+        daemon.publish.assert_called_once_with("Select a single passage.", True)
+        daemon.publish.reset_mock()
+        daemon.check()
+        daemon.publish.assert_not_called()
+
+    def test_plain_text_error_clears_the_field_and_keeps_its_explanation(self):
+        daemon = self.session()
+        daemon.field().snapshot.side_effect = ValueError(
+            "This field doesn’t expose a plain text range."
+        )
+        daemon.reset = Mock()
+        daemon.check("check")
+        self.assertIsNone(daemon.node)
+        daemon.reset.assert_called_once()
+        daemon.publish.assert_called_once_with(
+            "This field doesn’t expose a plain text range.", True
+        )
+
+    def test_privacy_refusal_does_not_reveal_why_a_field_was_skipped(self):
+        from belleprose import engine
+
+        daemon = self.session()
+        daemon.field().snapshot.side_effect = ValueError(engine.STALE)
+        daemon.reset = Mock()
+        daemon.check("check")
+        self.assertIsNone(daemon.node)
+        daemon.reset.assert_called_once()
+        daemon.publish.assert_called_once_with(
+            "Click in an editable, non-private text field and try again.", True
+        )
+
     def session(self, text="I has teh pen."):
         """A daemon with one checked snapshot and no shell, so publish() only records its message."""
         daemon = Service.__new__(Service)
