@@ -48,6 +48,34 @@ class RuleTests(unittest.TestCase):
         text = "see the the cat"
         self.assertEqual([(text[e.start : e.end], e.replacement) for e in check(text)], [("the the", "the")])
 
+    def test_whole_repeated_runs_are_removed(self):
+        for text, expected in (
+            ("It was the the the report", "It was the report"),
+            ("the the the the cat", "the cat"),
+            ("word word word", "word"),
+            ("word word  next", "word  next"),
+            ("word word\nword\n\nnext", "word\n\nnext"),
+            ("word\n\nword word\nnext", "word\n\nnext"),
+            ("word word\n\nword\n\nnext", "word\n\nnext"),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(corrected(text), expected)
+
+    def test_intentional_repetition_runs_are_untouched(self):
+        for text in (
+            "that that that idea",
+            "very very very good",
+            "ha ha ha",
+            "no no no thanks",
+            "Knock knock knock.",
+            "Ho ho ho, merry Christmas.",
+            "Blah blah blah, nobody listens.",
+            "We flew to Bora Bora Bora.",
+            "Night night night, sleep tight.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(check(text), [])
+
     def test_valid_doubled_words_untouched(self):
         for text in ("that that idea", "he had had enough", "very very good", "no no"):
             self.assertEqual(check(text), [], text)

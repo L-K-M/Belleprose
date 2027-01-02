@@ -228,20 +228,30 @@ def _breaks(space: str) -> int:
     return len(re.findall(r"\r\n?|[\n\u2028\u2029]", space))
 
 
-def _repeat(m: re.Match) -> str | None:
-    word, low = m[1], m[1].lower()
+def _intentional_repeat(word: str, second: str, before: str, after: str) -> bool:
+    low = word.lower()
     if word.isdigit() or low in _DOUBLED_OK:
-        return None
-    second = m.string[m.end(2) : m.end(2) + len(word)]
+        return True
     if low in _DOUBLED_ALONE:
-        before, after = m.string[: m.start()].rstrip(" \t"), m.string[m.end(2) + len(word) :]
-        if (not before or before[-1] in ".!?;:,\n\"'“‘(—–-") and re.match(r"[.!?,;:…\n\"'”’)]|$", after):
-            return None
+        if (not before or before[-1] in ".!?;:,\n\"'“‘(—–-") and re.match(
+            r"[.!?,;:…\n\"'”’)]|$", after
+        ):
+            return True
     if word[:1].isupper() and second[:1].isupper() and low not in _NOT_A_NAME:
+        return True
+    return False
+
+
+def _repeat_run(m: re.Match) -> str | None:
+    """Remove a whole accidental run at once, keeping the gap with the most line breaks."""
+    word = m[1]
+    second = m.string[m.end(2) : m.end(2) + len(word)]
+    if _intentional_repeat(word, second, m.string[: m.start()].rstrip(" \t"), m.string[m.end() :]):
         return None
-    # One of the two gaps goes away with the word. Keep the one that separates lines or paragraphs.
-    after = m[3] or ""
-    return word + (m[2] if after and _breaks(m[2]) > _breaks(after) else after)
+    gaps = re.findall(r"\s+", m[2] + m[3])
+    if m[4]:
+        gaps.append(m[4])
+    return word + max(reversed(gaps), key=_breaks)
 
 
 def _pronoun_i(m: re.Match) -> str | tuple[str, str] | None:
@@ -371,7 +381,11 @@ _RULES = (
         "Use 'is' with a singular third-person subject.",
     ),
     # Repeated words, including across arbitrary whitespace.
-    _r(r"(?<![\w-])(\w+)(\s+)\1\b(?![\w-])(\s+)?", _repeat, "Remove the repeated word."),
+    _r(
+        r"(?<![\w-])(\w+)(\s+)(\1(?:\s+\1)*)(?![\w-])(\s+)?",
+        _repeat_run,
+        "Remove the repeated word.",
+    ),
     # Articles.
     _r(
         r"\b(a|an)([ \t]+)([A-Za-z][A-Za-z'-]*)",
@@ -430,8 +444,12 @@ def check(text: str, known_elsewhere=None) -> list[Edit]:
             start, end = m.span(group)
             if value is None or start == end:
                 continue
-            while value[-1:].isspace() and end > start and value[-1] == text[end - 1]:
-                value, end = value[:-1], end - 1  # don't replace whitespace that stays the same
+            trailing = len(value) - len(value.rstrip())
+            if trailing and end == len(text):
+                value = value[:-trailing]
+            elif trailing and text[end - trailing : end] == value[-trailing:]:
+                # Leave unchanged whitespace outside the edit, without stripping matching letters.
+                value, end = value[:-trailing], end - trailing
             # German "im" and "an der", for example, can look like English
             # contraction or article errors. Check the entire match, never
             # just the replacement span of a multi-word grammar rule.
