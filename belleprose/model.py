@@ -22,6 +22,47 @@ PRIVATE = re.compile(
 INVALID = "The model returned an unreadable suggestion. Try another model."
 
 
+def response_error(status, discovery=False):
+    if discovery:
+        if status in (401, 403):
+            return "Couldn’t load models: authentication failed. Check the API key."
+        if status == 404:
+            return "This endpoint has no model list. Enter a model ID manually."
+        if status == 429:
+            return "The provider rate-limited model discovery. Wait a moment and try again."
+        if 500 <= status <= 599:
+            return f"The provider is unavailable while loading models (HTTP {status}). Try again later."
+        return f"Couldn’t load models (HTTP {status}). Check the API address and key."
+    if status == 400:
+        return (
+            "The provider rejected this request (HTTP 400). "
+            "Check the model ID and whether it supports text."
+        )
+    if status == 401:
+        return "Authentication failed. Check the API key in Belleprose settings."
+    if status == 402:
+        return "The provider needs payment or more credit for this request."
+    if status == 403:
+        return "The provider refused this request. Check the API key or its permissions."
+    if status == 404:
+        return (
+            "The provider could not find that model or endpoint. "
+            "Check the model ID and API address."
+        )
+    if status == 413:
+        return "This text is too long for the selected model. Try a shorter selection."
+    if status == 422:
+        return (
+            "The model could not accept this request. "
+            "Check the model ID and whether it supports text."
+        )
+    if status == 429:
+        return "The provider rate-limited this request. Wait a moment or check your quota."
+    if 500 <= status <= 599:
+        return f"The provider is unavailable right now (HTTP {status}). Try again later."
+    return f"Provider returned HTTP {status}. Check the model, API key and quota."
+
+
 def api_headers(settings, key, *, discovery=False):
     optional = LOCAL | {"custom"}
     if discovery:
@@ -137,13 +178,7 @@ def send(url, path, headers, body=None, cancelled=lambda: False):
             conn.request("POST", path, json.dumps(body).encode(), headers)
         response = conn.getresponse()
         if response.status != 200:
-            if discovery:
-                raise ValueError(
-                    f"Couldn’t load models (HTTP {response.status}). Check the API address and key."
-                )
-            raise ValueError(
-                f"Provider returned HTTP {response.status}. Check the model, API key and quota."
-            )
+            raise ValueError(response_error(response.status, discovery))
         raw = response.read(limit + 1)
         if len(raw) > limit:
             raise ValueError(INVALID_CATALOG if discovery else INVALID)
@@ -158,11 +193,23 @@ def send(url, path, headers, body=None, cancelled=lambda: False):
         # A local model on a small machine is up and reachable, just slow.
         if discovery:
             raise ValueError("The provider did not answer for 10 seconds. Check the API address.") from None
+        if url.hostname in {"127.0.0.1", "::1"}:
+            raise ValueError(
+                "The local model did not answer for 25 seconds. "
+                "Try a shorter selection or a smaller model."
+            ) from None
         raise ValueError(
-            "The model did not answer for 25 seconds. Try a shorter selection or a smaller model."
+            "The provider did not answer for 25 seconds. Try again with a shorter selection."
         ) from None
     except (OSError, http.client.HTTPException):
-        raise ValueError("Couldn’t reach the provider. Check the server and API address.") from None
+        if url.hostname in {"127.0.0.1", "::1"}:
+            raise ValueError(
+                "Couldn’t reach the local model server. "
+                "Check that it is running and the API address is correct."
+            ) from None
+        raise ValueError(
+            "Couldn’t reach the provider. Check your network connection and API address."
+        ) from None
     finally:
         conn.close()
 

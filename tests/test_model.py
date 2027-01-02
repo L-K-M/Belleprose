@@ -217,8 +217,62 @@ class ProviderTests(unittest.TestCase):
                 model.list_models(catalog)
             connection.getresponse.side_effect = None
             connection.request.side_effect = ConnectionRefusedError("refused")
-            with self.assertRaisesRegex(ValueError, "Couldn’t reach the provider"):
+            with self.assertRaisesRegex(ValueError, "local model server"):
                 model.check(settings, "I has")
+        with patch("http.client.HTTPSConnection") as cls:
+            connection = cls.return_value
+            settings = provider("openai")
+            connection.getresponse.side_effect = TimeoutError("timed out")
+            with self.assertRaisesRegex(ValueError, "provider did not answer for 25 seconds"):
+                model.check(settings, "I has", key="test-key")
+            connection.getresponse.side_effect = None
+            connection.request.side_effect = ConnectionRefusedError("refused")
+            with self.assertRaisesRegex(ValueError, "network connection"):
+                model.check(settings, "I has", key="test-key")
+
+    def test_http_status_errors_give_actionable_recovery(self):
+        cases = {
+            400: "rejected this request (HTTP 400)",
+            401: "Authentication failed",
+            402: "needs payment or more credit",
+            403: "refused this request",
+            404: "could not find that model or endpoint",
+            413: "too long for the selected model",
+            422: "could not accept this request",
+            429: "rate-limited this request",
+            500: "unavailable right now (HTTP 500)",
+            503: "unavailable right now (HTTP 503)",
+            307: "Provider returned HTTP 307",
+        }
+        for status, expected in cases.items():
+            with self.subTest(status=status), patch("http.client.HTTPSConnection") as cls:
+                response = cls.return_value.getresponse.return_value
+                response.status = status
+                with self.assertRaises(ValueError) as caught:
+                    model.check(provider("openai"), "I has", key="test-key")
+                self.assertIn(expected, str(caught.exception))
+
+    def test_model_discovery_errors_offer_specific_recovery(self):
+        cases = {
+            401: "authentication failed",
+            403: "authentication failed",
+            404: "Enter a model ID manually",
+            429: "rate-limited model discovery",
+            503: "unavailable while loading models",
+        }
+        catalog = replace(
+            config.Settings(
+                provider="openrouter",
+                url=config.PROVIDERS["openrouter"][1],
+            )
+        )
+        for status, expected in cases.items():
+            with self.subTest(status=status), patch("http.client.HTTPSConnection") as cls:
+                response = cls.return_value.getresponse.return_value
+                response.status = status
+                with self.assertRaises(ValueError) as caught:
+                    model.list_models(catalog)
+                self.assertIn(expected, str(caught.exception))
 
     def test_real_http_post_no_redirect(self):
         seen = []
