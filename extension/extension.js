@@ -315,7 +315,7 @@ export default class Belleprose extends Extension {
             // A struck-through sentence is hard to compare, so a rewrite only dims the original.
             content.add_child(label(item.old,
                 item.kind === 'rewrite' ? 'belleprose-original' : 'belleprose-original belleprose-replaced', 0.65));
-            content.add_child(label(item.new, 'belleprose-proposal'));
+            content.add_child(label(item.new || 'Delete', 'belleprose-proposal'));
             if (item.reason)
                 content.add_child(label(item.reason, 'belleprose-reason', 0.8));
             if (item.options?.length) {

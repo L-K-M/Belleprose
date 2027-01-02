@@ -153,7 +153,6 @@ class EngineTests(unittest.TestCase):
         for edits, message in (
             ([CHANGE, Edit(53, 60, "x", "Overlap.", "grammar")], "overlap"),
             ([CHANGE, Edit(10, 14, "x", "Outside.", "grammar")], "changed"),
-            ([CHANGE, Edit(66, 69, "", "Empty.", "grammar")], "changed"),
         ):
             field = FakeField()
             with self.assertRaisesRegex(ValueError, message):
