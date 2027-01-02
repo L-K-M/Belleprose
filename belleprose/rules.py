@@ -276,9 +276,41 @@ _YOU_SOUND = re.compile(
 )
 
 
+_AUXILIARIES = {
+    "do", "does", "did", "let", "make", "can", "could", "may", "might", "must",
+    "shall", "should", "will", "would", "need", "don't", "doesn't", "didn't", "can't",
+    "cannot", "couldn't", "mustn't", "shouldn't", "won't", "wouldn't", "needn't",
+}
+_LABEL_VERBS = {
+    "is", "are", "was", "were", "be", "been", "has", "have", "had", "do", "does",
+    "did", "can", "could", "will", "would", "shall", "should", "may", "might", "must",
+    "seems", "seemed", "looks", "looked", "matters", "mattered",
+}
+
+
+def _third_person(m: re.Match, expected: str) -> str | None:
+    """Avoid changing a correct base verb or one verb in a compound subject."""
+    before = m.string[: m.start()]
+    previous = re.search(r"([\w'-]+)\s+$", before)
+    word = previous[1].lower() if previous else ""
+    if word in _AUXILIARIES:
+        return None
+    if word in {"and", "or", "nor"} and _COMPOUND.search(before[: previous.start()]):
+        return None
+    return m[1] + m[2] + _case_like(m[3], expected)
+
+
 def _article(m: re.Match) -> str | None:
     word = m[3]
     low = word.lower()
+    article = m[1]
+    if article == "A":
+        # A letter used as a name is not an article: "Plan A is", "A was added".
+        if low in _LABEL_VERBS:
+            return None
+        before = m.string[: m.start()].rstrip(" \t")
+        if before and not re.search(r"[.!?…:;\n\r(][\"'“‘(\[]*$", before):
+            return None
     if (
         any(c.isdigit() for c in word)
         or (word.isupper() and len(word) > 1)
@@ -295,7 +327,6 @@ def _article(m: re.Match) -> str | None:
         expected = "an"
     else:
         expected = "a"
-    article = m[1]
     if article.lower() == expected:
         return None
     if len(article) > 1 and article.isupper():
@@ -362,12 +393,12 @@ _RULES = (
     ),
     _r(
         r"\b(he|she|it)(\s+)(have)\b",
-        lambda m: m[1] + m[2] + _case_like(m[3], "has"),
+        lambda m: _third_person(m, "has"),
         "Use 'has' with a singular third-person subject.",
     ),
     _r(
         r"\b(he|she|it)(\s+)(are)\b",
-        lambda m: m[1] + m[2] + _case_like(m[3], "is"),
+        lambda m: _third_person(m, "is"),
         "Use 'is' with a singular third-person subject.",
     ),
     # Repeated words, including across arbitrary whitespace.
