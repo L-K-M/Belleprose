@@ -125,7 +125,7 @@ export default class Belleprose extends Extension {
             app = Shell.WindowTracker.get_default().get_window_app(win)?.get_id()
                 ?? win.get_gtk_application_id() ?? win.get_wm_class() ?? '';
             for (const signal of ['position-changed', 'size-changed'])
-                this._handles.push(win.connect(signal, () => this._draw()));
+                this._handles.push(win.connect(signal, () => this._layoutActors()));
         }
         this._call('Window', '(sis)', [this._token, win?.get_pid() ?? 0, app]);
     }
@@ -208,6 +208,58 @@ export default class Belleprose extends Extension {
         Main.layoutManager.addChrome(actor);
     }
 
+    _layoutActors() {
+        if (!this._actors.length || !this._window ||
+            this._window !== global.display.focus_window ||
+            Main.overview.visible || Main.sessionMode.isLocked)
+            return;
+        const frame = this._window.get_frame_rect();
+        const area = Main.layoutManager.getWorkAreaForMonitor(this._window.get_monitor());
+        const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
+        const right = area.x + area.width - 8 * scale;
+        const bottom = area.y + area.height - 8 * scale;
+        let visibleLines = 0;
+        for (const actor of this._actors) {
+            const layout = actor._belleprose;
+            if (layout?.kind !== 'line')
+                continue;
+            const [dx, dy, width, height] = layout.rect;
+            const x = frame.x + dx;
+            const y = frame.y + dy + height;
+            const visible = !(
+                dx < 0 || dy < 0 || dx + width > frame.width || dy + height > frame.height ||
+                x < area.x || y < area.y || x + width > area.x + area.width ||
+                y > area.y + area.height
+            );
+            actor.visible = visible;
+            visibleLines += visible ? 1 : 0;
+            actor.set_position(
+                Math.round(x - (layout.hitWidth - layout.lineWidth) / 2),
+                Math.round(y - (layout.hitHeight - layout.thickness) / 2));
+        }
+        for (const actor of this._actors) {
+            const layout = actor._belleprose;
+            if (layout?.kind !== 'card')
+                continue;
+            actor.visible = !layout.badge || layout.force || visibleLines < layout.total;
+            const anchorLine = layout.anchorLine?._belleprose;
+            const anchorVisible = anchorLine && layout.anchorLine.visible;
+            const anchor = anchorVisible ? {
+                x: frame.x + anchorLine.rect[0],
+                y: frame.y + anchorLine.rect[1] + anchorLine.rect[3],
+                height: anchorLine.rect[3],
+            } : null;
+            const scale = layout.scale;
+            const x = anchor?.x ?? Math.min(frame.x + frame.width, right) - 70 * scale;
+            const y = anchor?.y ?? Math.max(frame.y, area.y) + 44 * scale;
+            const top = y + 7 * scale + layout.height > bottom
+                ? y - (anchor?.height ?? 0) - layout.height - 6 * scale : y + 7 * scale;
+            actor.set_position(
+                Math.round(Math.max(area.x + 8, Math.min(x, right - layout.width))),
+                Math.round(Math.max(area.y + 8, Math.min(top, bottom - layout.height))));
+        }
+    }
+
     _draw() {
         this._removeActors();
         if (!this._state || !this._window || this._window !== global.display.focus_window ||
@@ -216,20 +268,13 @@ export default class Belleprose extends Extension {
         const {items, message} = this._state;
         if (!items.length && !message)
             return;
-        const frame = this._window.get_frame_rect();
         const area = Main.layoutManager.getWorkAreaForMonitor(this._window.get_monitor());
         const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
-        let anchor = null;
-        let count = 0;
+        let anchorLine = null;
         items.forEach((item, i) => {
             if (!item.rect)
                 return;
             const [dx, dy, width, height] = item.rect;
-            const x = frame.x + dx;
-            const y = frame.y + dy + height;
-            if (dx < 0 || dy < 0 || dx + width > frame.width || dy + height > frame.height ||
-                x < area.x || y < area.y || x + width > area.x + area.width || y > area.y + area.height)
-                return;
             // The visible line is thin. Its button reaches a little above and below, centred on it.
             const thickness = 3 * scale;
             const [lineWidth, hitWidth] = [Math.max(width, 5), Math.max(width, 12 * scale)];
@@ -242,17 +287,13 @@ export default class Belleprose extends Extension {
                     (this._open && !this._noticeOnly && i === this._index ? ' belleprose-hit-selected' : ''),
                 reactive: true, accessible_name: 'Review ' + item.old});
             line.connect('clicked', () => this._show(i));
-            this._place(line, x - (hitWidth - lineWidth) / 2, y - (hitHeight - thickness) / 2);
+            line._belleprose = {
+                kind: 'line', rect: item.rect, lineWidth, hitWidth, hitHeight, thickness,
+            };
+            this._place(line, 0, 0);
             if (!this._noticeOnly && i === this._index)
-                anchor = {x, y, height};
-            count++;
+                anchorLine = line;
         });
-        if (!this._open && count === items.length && !message)
-            return;
-        const right = area.x + area.width - 8 * scale;
-        const bottom = area.y + area.height - 8 * scale;
-        const x = anchor?.x ?? Math.min(frame.x + frame.width, right) - 70 * scale;
-        const y = anchor?.y ?? Math.max(frame.y, area.y) + 44 * scale;
         // As wide as its content, up to 366 px and the work area. "max-width" counts the content
         // only: the padding and border of .belleprose-sheet take 30 px.
         let room = Math.min(336 * scale, area.width - 46 * scale);
@@ -282,10 +323,11 @@ export default class Belleprose extends Extension {
         }
         const width = card.get_preferred_width(-1)[1];
         const height = card.get_preferred_height(width)[1];
-        const top = y + 7 * scale + height > bottom
-            ? y - (anchor?.height ?? 0) - height - 6 * scale : y + 7 * scale;
-        card.set_position(Math.round(Math.max(area.x + 8, Math.min(x, right - width))),
-            Math.round(Math.max(area.y + 8, Math.min(top, bottom - height))));
+        card._belleprose = {
+            kind: 'card', badge: !this._open, force: Boolean(message), total: items.length,
+            width, height, scale, anchorLine,
+        };
+        this._layoutActors();
         if (message && !message.endsWith('…') && this._open && this._noticeOnly) {
             this._timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 5500, () => {
                 this._timer = 0;
